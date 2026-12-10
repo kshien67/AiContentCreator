@@ -1,6 +1,6 @@
 # Simmer & Cut Studio
 
-Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.12**, **FastAPI**, and a **3D Isometric Cutaway Virtual Office** (**React + Three.js / React Three Fiber**).
+Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.12**, **FastAPI**, and a **Gather.town-style 2D Top-Down Pixel-Art Virtual Office** (**React + HTML5 Pixel Canvas**).
 
 ---
 
@@ -75,10 +75,10 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 ```
 
 #### Virtual Office Highlights
-- **Architectural Isometric Cutaway**: Warm honey-oak hardwood + honed concrete flooring, mullioned loft windows with daylight shafts, espresso coffee bar & lounge, wall-mounted Kanban pipeline board, and 5 bespoke department workstations.
-- **Live Animated 3D Agents**: Seated typing with floating task pills & circular progress rings (`WORKING`), coffee-bar strolling & mug sipping (`IDLE`), celebratory checkmarks (`DONE`), and pulsing alert beacons (`ERROR`).
-- **FFmpeg Performance Guardrail**: Hard **30 FPS** render cap; automatically enters **Low-Power Mode** (pauses shadows & ambient particles, drops DPR to `1`) whenever Devon is `WORKING`.
-- **Interactive Inspector & Studio Intake**: Click any agent or roster chip to inspect live tasks, output files, and activity logs, or open **Studio Intake** to queue creators and cooking ideas directly into `config/*.json`.
+- **Gather.town 2D Top-Down Pixel-Art Studio**: Warm hardwood plank floor, dark patterned department carpet pods, central checkered-tile Coffee Cafe, pink cherry blossom tree, outdoor grass & sparkling river courtyard nook, hex-tile Briefing Boardroom with glowing center display, and ping-pong/foosball corner.
+- **Walkable Producer Avatar + 5 Animated AI Agents**: Walk around with **WASD / Arrow keys** or **Click-to-Walk**, trigger Gather proximity spotlights near any desk, and watch agents type at dual monitors, stroll to the Coffee Cafe when `IDLE`, celebrate `DONE`, or raise pulsing red `[✕]` alert bubbles on `ERROR`.
+- **Live Top Desk-Cam Cards & Dark-Navy Gather Sidebar**: Collapsible webcam-style pixel portrait cards with corner sprite stickers, bottom Gather player dock & minimap, and a live **Studio Chat** drawer supporting `/idea`, `/creator`, and `/demo` slash commands synced directly with `config/*.json`.
+- **FFmpeg Performance Guardrail**: Lightweight 2D pixel canvas locked to **30 FPS**; automatically enters **Low-Power Mode** (pauses water sparkles, cherry blossom petals, and coffee steam, drops DPR to `1`, slows desk-cam refresh) whenever Devon is `WORKING`.
 
 ### 3. CLI State Bus & Tests
 

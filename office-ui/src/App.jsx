@@ -1,180 +1,312 @@
-import React, { useRef, useState } from 'react';
-import {
-  Camera,
-  ChevronDown,
-  Cpu,
-  PlusCircle,
-  Sliders,
-  Wifi,
-  WifiOff,
-} from 'lucide-react';
-import OfficeScene from './components/OfficeScene.jsx';
-import AgentSidebar from './components/AgentSidebar.jsx';
-import IntakeDrawer from './components/IntakeDrawer.jsx';
+import React, { useCallback, useRef, useState } from 'react';
+import { Map as MapIcon, Mic, MicOff, Monitor, Smile, Zap } from 'lucide-react';
+import GatherSidebar from './components/GatherSidebar.jsx';
+import GatherCanvas from './components/GatherCanvas.jsx';
+import DeskCamStrip from './components/DeskCamStrip.jsx';
+import PixelAvatarIcon from './components/PixelAvatarIcon.jsx';
 import { useStudioState } from './hooks/useStudioState.js';
-import { AGENT_ORDER, AGENT_PROFILES, STATUS_META } from './studioData.js';
+import { AGENT_PROFILES, PRODUCER_PROFILE, STATUS_META } from './studioData.js';
 
 export default function App() {
   const { officeState, connection, triggerScenario, setAgentStatus } = useStudioState();
+
+  const [activeTab, setActiveTab] = useState('chat'); // Default open to Gather Chat like Image 2!
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [camsCollapsed, setCamsCollapsed] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState(null);
-  const [intakeOpen, setIntakeOpen] = useState(false);
-  const [demoMenuOpen, setDemoMenuOpen] = useState(false);
-  const cameraRef = useRef();
+  const [nearbyAgentId, setNearbyAgentId] = useState(null);
+  const [showMinimap, setShowMinimap] = useState(false);
+  const [popover, setPopover] = useState(null); // 'demo' | 'emote' | 'help' | null
+  const [playerEmote, setPlayerEmote] = useState(null);
+
+  const canvasRef = useRef(null);
+  const emoteTimerRef = useRef(null);
+
+  const handleSelectTab = useCallback(
+    (tab) => {
+      if (drawerOpen && activeTab === tab) {
+        setDrawerOpen(false);
+      } else {
+        setActiveTab(tab);
+        setDrawerOpen(true);
+      }
+    },
+    [drawerOpen, activeTab]
+  );
+
+  const handleInspectAgent = useCallback((agentId) => {
+    setSelectedAgentId(agentId);
+    setActiveTab('people');
+    setDrawerOpen(true);
+  }, []);
+
+  const triggerEmote = useCallback((emoji) => {
+    setPlayerEmote(emoji);
+    setPopover(null);
+    if (emoteTimerRef.current) window.clearTimeout(emoteTimerRef.current);
+    emoteTimerRef.current = window.setTimeout(() => setPlayerEmote(null), 3200);
+  }, []);
 
   const lowPower = Boolean(officeState?.low_power_mode);
-  const seriesDay = officeState?.studio?.active_series_day ?? 1;
-  const activeProject = officeState?.studio?.current_project;
+
+  // Bottom-right corner preview tile shows the Nearby Agent (if standing by a desk) or Producer (You), matching Image 2!
+  const cornerAgentId = nearbyAgentId || selectedAgentId;
+  const cornerProfile = cornerAgentId ? AGENT_PROFILES[cornerAgentId] : PRODUCER_PROFILE;
+  const cornerStatus = cornerAgentId
+    ? officeState?.agents?.[cornerAgentId]?.status || 'IDLE'
+    : 'IDLE';
 
   return (
-    <div className="studio-shell">
-      {/* 3D Isometric Cutaway Studio Canvas */}
-      <div className="canvas-layer">
-        <OfficeScene
-          ref={cameraRef}
-          officeState={officeState}
-          selectedAgentId={selectedAgentId}
-          onSelectAgent={(id) => {
-            setSelectedAgentId(id);
-            setDemoMenuOpen(false);
-          }}
-        />
-      </div>
-
-      {/* Top Studio HUD */}
-      <header className="top-hud">
-        <div className="brand-card glass-panel">
-          <div className="brand-mark">S&amp;C</div>
-          <div>
-            <div className="brand-title">Simmer &amp; Cut Studio</div>
-            <div className="brand-sub">
-              <span>Series Day {seriesDay}</span>
-              <span>·</span>
-              <span>{activeProject ? activeProject : '30 FPS Cap Active'}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="hud-actions">
-          {/* Performance Guardrail Indicator when Devon is encoding */}
-          {lowPower && (
-            <div className="status-badge low-power-pill" title="Shadows & ambient particles paused while Devon runs FFmpeg">
-              <Cpu size={14} />
-              <span>Low-Power Mode · FFmpeg Encoding</span>
-            </div>
-          )}
-
-          {/* Live WebSocket Status */}
-          <div className={`status-badge ${connection === 'live' ? 'live-pill' : 'offline-pill'}`}>
-            {connection === 'live' ? <Wifi size={13} /> : <WifiOff size={13} />}
-            <span>{connection === 'live' ? 'Floor Live' : 'Preview Mode'}</span>
-          </div>
-
-          {/* Studio Intake Drawer Toggle */}
-          <button
-            type="button"
-            className={`pill-btn ${intakeOpen ? 'active' : ''}`}
-            onClick={() => setIntakeOpen((v) => !v)}
-          >
-            <PlusCircle size={15} />
-            <span>Studio Intake</span>
-          </button>
-
-          {/* Reset Isometric Camera */}
-          <button
-            type="button"
-            className="pill-btn"
-            onClick={() => cameraRef.current?.reset()}
-            title="Reset isometric orthographic camera"
-          >
-            <Camera size={15} />
-            <span>Reset View</span>
-          </button>
-
-          {/* Floor Scene Simulator (for previewing animations & Low-Power Mode) */}
-          <button
-            type="button"
-            className={`pill-btn ${demoMenuOpen ? 'active' : ''}`}
-            onClick={() => setDemoMenuOpen((v) => !v)}
-          >
-            <Sliders size={14} />
-            <span>Simulate Floor</span>
-            <ChevronDown size={13} />
-          </button>
-        </div>
-      </header>
-
-      {/* Floor Simulator Popover */}
-      {demoMenuOpen && (
-        <div className="demo-popover glass-panel">
-          <div className="section-label" style={{ margin: '4px 6px 2px' }}>
-            Preview Studio States
-          </div>
-          {[
-            { key: 'idle', label: 'Morning Idle & Coffee Lounge' },
-            { key: 'production', label: 'Active Cut (Marcus + Chloe)' },
-            { key: 'rendering', label: 'Devon FFmpeg (Low-Power Mode)' },
-            { key: 'celebrate', label: 'All Done Celebration ✓' },
-            { key: 'alert', label: 'Maya Pre-Flight QA Alert !' },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className="pill-btn"
-              style={{ width: '100%', justifyContent: 'flex-start', borderRadius: 11, fontSize: 12 }}
-              onClick={() => {
-                triggerScenario(item.key);
-                setDemoMenuOpen(false);
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Left Studio Intake Drawer */}
-      <IntakeDrawer open={intakeOpen} onClose={() => setIntakeOpen(false)} />
-
-      {/* Right Corporate Agent Inspector Sidebar */}
-      <AgentSidebar
-        agentId={selectedAgentId}
-        agentState={selectedAgentId ? officeState?.agents?.[selectedAgentId] : null}
-        onClose={() => setSelectedAgentId(null)}
-        onSetStatus={setAgentStatus}
+    <div className="gather-app">
+      {/* Left Dark-Navy Icon Rail + Collapsible Gather Chat/People/Intake Drawer */}
+      <GatherSidebar
+        activeTab={activeTab}
+        drawerOpen={drawerOpen}
+        onSelectTab={handleSelectTab}
+        onCollapse={() => setDrawerOpen(false)}
+        onHomeFit={() => canvasRef.current?.fitMap()}
+        officeState={officeState}
+        connection={connection}
+        selectedAgentId={selectedAgentId}
+        nearbyAgentId={nearbyAgentId}
+        onSelectAgent={handleInspectAgent}
+        onTeleportToAgent={(id) => canvasRef.current?.teleportToAgent(id)}
+        onSetAgentStatus={setAgentStatus}
+        onTriggerScenario={triggerScenario}
+        onEmote={triggerEmote}
       />
 
-      {/* Bottom Interactive Roster Dock */}
-      <nav className="roster-dock glass-panel" aria-label="Studio Roster">
-        {AGENT_ORDER.map((id) => {
-          const p = AGENT_PROFILES[id];
-          const ag = officeState?.agents?.[id];
-          const status = ag?.status || 'IDLE';
-          const meta = STATUS_META[status] || STATUS_META.IDLE;
-          const isSelected = selectedAgentId === id;
+      {/* Main 2D Top-Down Pixel-Art Virtual Office Stage */}
+      <main className="gather-stage" onClick={() => popover && setPopover(null)}>
+        {/* Top Floating Desk-Cam Tiles (Image 2) */}
+        <DeskCamStrip
+          officeState={officeState}
+          collapsed={camsCollapsed}
+          onToggleCollapse={() => setCamsCollapsed((v) => !v)}
+          selectedAgentId={selectedAgentId}
+          nearbyAgentId={nearbyAgentId}
+          onSelectAgent={(id) => {
+            handleInspectAgent(id);
+            canvasRef.current?.teleportToAgent(id);
+          }}
+          onFitMap={() => canvasRef.current?.fitMap()}
+        />
 
-          return (
+        {/* 2D Gather Pixel-Art Map Canvas */}
+        <GatherCanvas
+          ref={canvasRef}
+          officeState={officeState}
+          selectedAgentId={selectedAgentId}
+          onSelectAgent={handleInspectAgent}
+          onNearbyChange={setNearbyAgentId}
+          playerEmote={playerEmote}
+          showMinimap={showMinimap}
+        />
+
+        {/* Bottom-Left Gather '?' Controls Button (Image 2) */}
+        <button
+          type="button"
+          className="help-fab"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPopover((p) => (p === 'help' ? null : 'help'));
+          }}
+          title="Controls & Shortcuts"
+        >
+          ?
+        </button>
+
+        {/* Bottom-Center Gather Player Status & Controls Pill (Image 2) */}
+        <div className="bottom-gather-bar" onClick={(e) => e.stopPropagation()}>
+          <div className="player-chip">
+            <div style={{ position: 'relative' }}>
+              <PixelAvatarIcon sprite={PRODUCER_PROFILE.sprite} size={32} />
+              <span
+                className="green-dot"
+                style={{
+                  position: 'absolute',
+                  right: -1,
+                  bottom: -1,
+                  border: '2px solid var(--g-card)',
+                }}
+              />
+            </div>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.15 }}>
+                Producer (You)
+              </div>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: lowPower ? 'var(--g-amber)' : 'var(--g-text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                {lowPower ? (
+                  <>
+                    <Zap size={11} />
+                    <span>Low-Power · FFmpeg</span>
+                  </>
+                ) : connection === 'live' ? (
+                  'Online · Live WS'
+                ) : (
+                  'Online · 30 FPS'
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bar-actions">
             <button
-              key={id}
               type="button"
-              className={`agent-chip ${isSelected ? 'selected' : ''}`}
-              onClick={() => setSelectedAgentId(isSelected ? null : id)}
+              className={`bar-icon-btn ${showMinimap ? 'active' : ''}`}
+              onClick={() => setShowMinimap((v) => !v)}
+              title="Toggle Studio Minimap"
             >
-              <div className="chip-avatar" style={{ background: p.accent }}>
-                {p.initial}
-                <span className="chip-status-ring" style={{ background: meta.color }} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div className="chip-name">{p.name}</div>
-                <div className="chip-role">
-                  {status === 'WORKING' && ag?.progress_pct != null
-                    ? `${Math.round(ag.progress_pct)}% · ${p.department}`
-                    : `${meta.label} · ${p.department}`}
-                </div>
-              </div>
+              <MapIcon size={18} />
             </button>
-          );
-        })}
-      </nav>
+
+            <button
+              type="button"
+              className={`bar-icon-btn ${popover === 'demo' ? 'active' : ''}`}
+              onClick={() => setPopover((p) => (p === 'demo' ? null : 'demo'))}
+              title="Simulate Studio Floor State"
+            >
+              <Monitor size={18} />
+            </button>
+
+            <button
+              type="button"
+              className={`bar-icon-btn ${popover === 'emote' ? 'active' : ''}`}
+              onClick={() => setPopover((p) => (p === 'emote' ? null : 'emote'))}
+              title="Pixel Emote Bubble"
+            >
+              <Smile size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom-Right Gather Corner Self / Nearby Sprite Tile (Image 2) */}
+        <div
+          className="corner-self-tile"
+          onClick={() => {
+            if (cornerAgentId) handleInspectAgent(cornerAgentId);
+            else canvasRef.current?.fitMap();
+          }}
+          title={
+            cornerAgentId
+              ? `Inspect ${cornerProfile.name}`
+              : 'Walk near any desk to preview agent'
+          }
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#fff',
+              }}
+            >
+              {cornerStatus === 'WORKING' ? (
+                <Mic size={11} style={{ color: '#4da6ff' }} />
+              ) : (
+                <MicOff size={11} style={{ color: '#f25757' }} />
+              )}
+              <span>{cornerProfile.name.replace(' (You)', '')}</span>
+            </span>
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 999,
+                background: (STATUS_META[cornerStatus] || STATUS_META.IDLE).dot,
+              }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', placeItems: 'center', flex: 1 }}>
+            <PixelAvatarIcon
+              sprite={cornerProfile.sprite}
+              size={46}
+              fullBody
+              bg="transparent"
+              rounded={false}
+            />
+          </div>
+        </div>
+
+        {/* Popover Menus */}
+        {popover === 'emote' && (
+          <div className="gather-popover" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {['😎', '🍜', '🔥', '🎬', '👏', '☕'].map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  className="g-btn"
+                  style={{ fontSize: 17, padding: '6px 10px' }}
+                  onClick={() => triggerEmote(em)}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {popover === 'demo' && (
+          <div
+            className="gather-popover"
+            style={{ width: 240, display: 'flex', flexDirection: 'column', gap: 6 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--g-text-soft)', padding: '2px 4px' }}>
+              SIMULATE STUDIO FLOOR
+            </div>
+            {[
+              ['idle', 'Morning Coffee Lounge'],
+              ['production', 'Active Cut (Marcus + Chloe)'],
+              ['rendering', 'Devon FFmpeg (Low-Power)'],
+              ['celebrate', 'All Done Celebration ✓'],
+              ['alert', 'Maya Pre-Flight QA Alert !'],
+            ].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className="g-btn"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  triggerScenario(k);
+                  setPopover(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {popover === 'help' && (
+          <div
+            className="gather-popover"
+            style={{ left: 16, transform: 'none', width: 270, fontSize: 12, lineHeight: 1.5 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Gather Office Controls</div>
+            <div style={{ color: 'var(--g-text-muted)' }}>
+              • <b>WASD / Arrows</b> or <b>Click floor</b> to walk
+              <br />• Walk near a desk + press <b>E</b> (or click agent) to inspect
+              <br />• <b>Drag</b> map to pan · <b>Scroll</b> to zoom
+              <br />• Type <span className="mono">/idea</span> or <span className="mono">/creator</span> in Chat
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
