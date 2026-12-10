@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "updated_at": null,
+  "rules": {
+    "reel_length_sec": { "min": 25, "max": 45, "target": 32 },
+    "avg_shot_length_sec": { "min": 1.2, "max": 2.5, "target": 1.8 },
+    "opening": {
+      "payoff_preview_sec": { "min": 1.5, "max": 2.5 },
+      "never_open_on": ["cold pan", "empty board", "raw ingredients without motion"],
+      "preferred_payoffs": ["cheese pull", "crisp sizzle", "glaze pour", "plated dish"]
+    },
+    "dead_air": ["pauses", "camera adjustments", "repetitive stirring"],
+    "angle_transitions": [],
+    "top_hook_structures": [],
+    "top_saving_formats": [],
+    "best_posted_hours": [18, 19],
+    "audio": { "bgm_duck_db": -20, "keep_asmr": true }
+  },
+  "notes": [
+    "Seed playbook. Elena rewrites these rules after each daily learning retrospective once real Instagram metrics exist."
+  ],
+  "learning_history": []
+}

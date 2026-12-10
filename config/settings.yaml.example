@@ -1,0 +1,61 @@
+# Simmer & Cut Studio — settings template
+# Copy to config/settings.yaml (git-ignored) and fill in your keys.
+# Any value can instead be supplied as an env var: SIMMER__<SECTION>__<KEY>
+#   e.g. SIMMER__TELEGRAM__BOT_TOKEN, SIMMER__GEMINI__API_KEY
+
+studio:
+  name: "Simmer & Cut Studio"
+  timezone: "Asia/Kuala_Lumpur"     # UTC+8
+  language: "en"                    # captions & on-screen text
+  currency: "RM"
+  audio_mode: "asmr_bgm"            # asmr_bgm | voiceover_bgm | tts_bgm
+  daily_sync_time: "09:00"          # mirrored in .antigravity/sidecar.json cron
+  publish_window:
+    mode: "scheduled"               # scheduled | immediate | approval
+    time: "18:30"
+
+gemini:                             # https://aistudio.google.com/apikey (free tier)
+  api_key: ""
+  model: "gemini-2.5-flash"
+  vision_model: "gemini-2.5-flash"
+
+telegram:                           # @BotFather token; your numeric id from @userinfobot
+  bot_token: ""
+  chat_id: ""                       # only this chat may run commands
+  status_debounce_sec: 3
+
+instagram:                          # Meta Graph API (Creator/Business account linked to a FB Page)
+  ig_user_id: ""
+  access_token: ""                  # long-lived token: instagram_basic, instagram_content_publish, instagram_manage_insights
+  graph_api_version: "v23.0"
+  publish_poll_interval_sec: 10
+  publish_poll_timeout_sec: 600
+
+storage:                            # temporary public HTTPS URLs for Meta to fetch media
+  provider: "r2"                    # r2 | supabase
+  r2:
+    account_id: ""
+    access_key_id: ""
+    secret_access_key: ""
+    bucket: ""
+    public_base_url: ""             # e.g. https://pub-xxxxxxxx.r2.dev  (enable public r2.dev access on the bucket)
+  supabase:
+    url: ""
+    service_key: ""
+    bucket: ""
+
+research:
+  max_videos_per_creator: 5
+  ytdlp_cookies_file: ""            # Instagram often requires login cookies for yt-dlp (Netscape cookies.txt)
+  ytdlp_cookies_from_browser: ""    # alternative, e.g. "chrome" or "firefox"
+
+editor:
+  whisper_model: "small"            # tiny | base | small | medium
+  whisper_device: "auto"            # auto | cpu | cuda
+  bgm_duck_db: -20                  # -18 to -22
+  crf: 20
+  preset: "medium"
+
+office:
+  api_host: "127.0.0.1"
+  api_port: 8765

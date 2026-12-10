@@ -1,0 +1,25 @@
+# secrets
+config/settings.yaml
+cookies*.txt
+.env
+*.env
+
+# runtime
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.lock
+*.tmp
+logs/
+workspace/*
+output/*
+inbox/*
+!inbox/README.md
+state/office_state.json
+assets/bgm/*
+!assets/bgm/README.md
+
+# office-ui
+office-ui/node_modules/
+office-ui/dist/

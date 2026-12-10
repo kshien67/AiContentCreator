@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "series_id": "get_my_girl",
+  "title_template": "Day {day_num} cooking a meal to get my girl {goal}",
+  "goal": "",
+  "active": true,
+  "current_day": 1,
+  "currency": "RM",
+  "budget_saved_total": 0.0,
+  "episodes": [],
+  "updated_at": null
+}

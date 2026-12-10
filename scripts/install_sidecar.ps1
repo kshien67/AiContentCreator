@@ -1,0 +1,22 @@
+# Installs .antigravity/sidecar.json as a global Antigravity sidecar.
+# Antigravity only discovers sidecars under ~/.gemini/config/sidecars/<id>/sidecar.json,
+# and each one must be enabled in ~/.gemini/config/config.json.
+# Run this in Phase 4, once orchestrator.py --daily-sync exists and has been tested.
+
+$ErrorActionPreference = "Stop"
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$SidecarId   = "simmer_daily_studio_learning_sync"
+$Source      = Join-Path $ProjectRoot ".antigravity\sidecar.json"
+$TargetDir   = Join-Path $env:USERPROFILE ".gemini\config\sidecars\$SidecarId"
+
+if (-not (Test-Path (Join-Path $ProjectRoot "orchestrator.py"))) {
+    throw "orchestrator.py not found yet - finish Phase 4 before installing the sidecar."
+}
+
+New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+Copy-Item -Force $Source (Join-Path $TargetDir "sidecar.json")
+Write-Host "Installed sidecar -> $TargetDir\sidecar.json"
+Write-Host ""
+Write-Host "Enable it by adding this to $env:USERPROFILE\.gemini\config\config.json:"
+Write-Host '  { "sidecars": { "simmer_daily_studio_learning_sync": { "enabled": true } } }'
+Write-Host "Logs: $env:USERPROFILE\.gemini\antigravity\sidecar_data\$SidecarId\logs\"

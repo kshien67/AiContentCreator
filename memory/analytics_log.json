@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "updated_at": null,
+  "baseline": {
+    "window": 10,
+    "score": null,
+    "post_ids": []
+  },
+  "posts": []
+}

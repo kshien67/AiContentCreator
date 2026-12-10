@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "updated_at": null,
+  "weight_rules": {
+    "promote_ratio": 1.15,
+    "demote_ratio": 0.80,
+    "min_uses_before_demote": 3,
+    "step": 0.15,
+    "max_weight": 2.0,
+    "retire_below": 0.40,
+    "exploration_boost": 1.10
+  },
+  "templates": [
+    {
+      "id": "seed_payoff_first_quick",
+      "name": "Payoff-First Weeknight",
+      "source_type": "seed",
+      "source_ref": null,
+      "category": "quick_meal",
+      "hook_type": "payoff_preview",
+      "visual_hook": {
+        "start_sec": 0.0,
+        "end_sec": 2.0,
+        "shot_type": "closeup_handheld",
+        "description": "Open on the finished dish: cheese pull / glaze pour / crisp cut, then hard cut to step 1."
+      },
+      "text_hook_formula": "{time}-minute {dish} for when you're too tired to cook",
+      "placeholders": ["time", "dish"],
+      "avg_cut_sec": 1.8,
+      "target_duration_sec": 32,
+      "audio_ratio": { "asmr": 0.7, "bgm": 0.3 },
+      "weight_score": 1.0,
+      "status": "baseline",
+      "uses": 0,
+      "perf_history": [],
+      "created_at": "2026-12-10T00:00:00+08:00"
+    },
+    {
+      "id": "seed_budget_breakdown",
+      "name": "Cost-Per-Serving Breakdown",
+      "source_type": "seed",
+      "source_ref": null,
+      "category": "budget",
+      "hook_type": "price_reveal",
+      "visual_hook": {
+        "start_sec": 0.0,
+        "end_sec": 2.2,
+        "shot_type": "overhead",
+        "description": "Plated dish overhead with price tag overlay, then fast ingredient lineup with per-item cost pops."
+      },
+      "text_hook_formula": "{dish} for {cost} per serving",
+      "placeholders": ["dish", "cost"],
+      "avg_cut_sec": 1.6,
+      "target_duration_sec": 35,
+      "audio_ratio": { "asmr": 0.6, "bgm": 0.4 },
+      "weight_score": 1.0,
+      "status": "baseline",
+      "uses": 0,
+      "perf_history": [],
+      "created_at": "2026-12-10T00:00:00+08:00"
+    },
+    {
+      "id": "seed_series_day_n",
+      "name": "Day-N Series Episode",
+      "source_type": "seed",
+      "source_ref": null,
+      "category": "series_story",
+      "hook_type": "series_continuation",
+      "visual_hook": {
+        "start_sec": 0.0,
+        "end_sec": 2.5,
+        "shot_type": "side_tripod",
+        "description": "Plated dish reveal with 'Day N' title card, then rewind-style cut to raw ingredients."
+      },
+      "text_hook_formula": "Day {day_num} cooking a meal to get my girl {goal}",
+      "placeholders": ["day_num", "goal"],
+      "avg_cut_sec": 2.0,
+      "target_duration_sec": 38,
+      "audio_ratio": { "asmr": 0.65, "bgm": 0.35 },
+      "weight_score": 1.0,
+      "status": "baseline",
+      "uses": 0,
+      "perf_history": [],
+      "created_at": "2026-12-10T00:00:00+08:00"
+    }
+  ]
+}

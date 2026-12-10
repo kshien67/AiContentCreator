@@ -1,0 +1,228 @@
+"""FastAPI WebSocket & REST server bridging office_state.json + Studio Intake <-> office-ui/.
+
+Run locally:
+    .venv\\Scripts\\python.exe api_server.py
+or:
+    .venv\\Scripts\\uvicorn.exe api_server:app --host 127.0.0.1 --port 8765 --reload
+"""
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from agents import state_manager
+from core import intake, paths, settings
+
+app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        "http://localhost:8765",
+        "http://127.0.0.1:8765",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ------------------------------------------------------------------ request models
+class CreatorIn(BaseModel):
+    handle_or_url: str = Field(..., min_length=1)
+    focus_note: str = ""
+    added_via: Literal["local", "telegram", "office"] = "office"
+
+
+class CreatorStatusIn(BaseModel):
+    status: Literal["active", "paused"]
+
+
+class IdeaIn(BaseModel):
+    concept: str = Field(..., min_length=1)
+    notes: str = ""
+    category: Optional[Literal["quick_meal", "budget", "series_story"]] = None
+    added_via: Literal["local", "telegram", "office"] = "office"
+
+
+class AgentStatusIn(BaseModel):
+    status: Literal["IDLE", "WORKING", "DONE", "ERROR"]
+    task_summary: str = Field(..., min_length=1)
+    progress_pct: Optional[float] = None
+    project: Optional[str] = None
+    output_files: Optional[list[str]] = None
+    error: Optional[str] = None
+
+
+# ------------------------------------------------------------------ health & state
+@app.get("/api/health")
+def health() -> dict:
+    return {"ok": True, "studio": settings.get("studio.name", "Simmer & Cut Studio")}
+
+
+@app.get("/api/state")
+def get_office_state() -> dict:
+    return state_manager.get_state()
+
+
+@app.post("/api/agents/{agent_id}/status")
+def update_agent_status(agent_id: str, body: AgentStatusIn) -> dict:
+    try:
+        return state_manager.set_agent_status(
+            agent_id,
+            body.status,
+            body.task_summary,
+            body.progress_pct,
+            project=body.project,
+            output_files=body.output_files,
+            error=body.error,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/demo/{scenario}")
+def trigger_demo_scenario(scenario: Literal["idle", "production", "rendering", "celebrate", "alert"]) -> dict:
+    """Quick studio floor presets so you can preview agent animations & Low-Power Mode."""
+    if scenario == "idle":
+        return state_manager.init_state(force=True)
+
+    if scenario == "production":
+        state_manager.set_agent_status(
+            "elena", "DONE", "Extracted 4 hook templates from watchlist", 100,
+            output_files=["memory/hook_library.json", "memory/creative_playbook.json"],
+        )
+        state_manager.set_agent_status(
+            "marcus", "WORKING", "Cutting 0.5s sensory payoff hook", 72,
+            project="2026-12-10_garlic_chicken",
+            output_files=["workspace/2026-12-10_garlic_chicken/edl.json"],
+        )
+        state_manager.set_agent_status("devon", "IDLE", "Standing by for Marcus's EDL")
+        state_manager.set_agent_status("chloe", "WORKING", "Ranking appetite-appeal cover frames", 44,
+                                       project="2026-12-10_garlic_chicken")
+        return state_manager.set_agent_status("maya", "IDLE", "18:30 publish slot locked in")
+
+    if scenario == "rendering":
+        state_manager.set_agent_status("elena", "IDLE", "Waiting for 09:00 daily scan")
+        state_manager.set_agent_status(
+            "marcus", "DONE", "Approved EDL: honey_garlic_chicken (31s)", 100,
+            project="2026-12-10_garlic_chicken",
+            output_files=["workspace/2026-12-10_garlic_chicken/edl.json"],
+        )
+        state_manager.set_agent_status(
+            "devon", "WORKING", "Encoding 1080x1920 H.264 + .ass captions", 65,
+            project="2026-12-10_garlic_chicken",
+            output_files=["output/2026-12-10_garlic_chicken/final_reel.mp4"],
+        )
+        state_manager.set_agent_status("chloe", "IDLE", "Queued for cover frame selection")
+        return state_manager.set_agent_status("maya", "IDLE", "Next post window ready (18:30)")
+
+    if scenario == "celebrate":
+        for aid, msg, files in [
+            ("elena", "Daily learning sync complete (+0.15 weight)", ["memory/creative_playbook.json"]),
+            ("marcus", "EDL approved: RM8 creamy mushroom pasta", ["workspace/mushroom_pasta/edl.json"]),
+            ("devon", "Rendered final_reel.mp4 (33.4s, 18.2MB)", ["output/mushroom_pasta/final_reel.mp4"]),
+            ("chloe", "Exported center-safe cover.jpg", ["output/mushroom_pasta/cover.jpg"]),
+            ("maya", "Published Reel to Instagram — QA PASSED", ["output/mushroom_pasta/publish_receipt.json"]),
+        ]:
+            state_manager.set_agent_status(aid, "DONE", msg, 100, project="mushroom_pasta", output_files=files)
+        return state_manager.get_state()
+
+    # alert
+    state_manager.set_agent_status("devon", "IDLE", "Standing by")
+    return state_manager.set_agent_status(
+        "maya",
+        "ERROR",
+        "QA Gate failed: silent audio track detected",
+        project="2026-12-10_garlic_chicken",
+        output_files=["output/2026-12-10_garlic_chicken/qa_error.log"],
+        error="Pre-Flight QA aborted: final_reel.mp4 audio RMS below -60 dB threshold",
+    )
+
+
+# ------------------------------------------------------------------ Studio Intake API
+@app.get("/api/creators")
+def get_creators(status: Optional[str] = None) -> dict:
+    return {"creators": intake.list_creators(status=status)}
+
+
+@app.post("/api/creators")
+def create_creator(body: CreatorIn) -> dict:
+    try:
+        entry, created = intake.add_creator(body.handle_or_url, body.focus_note, body.added_via)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"creator": entry, "created": created}
+
+
+@app.patch("/api/creators/{creator_id}")
+def patch_creator(creator_id: str, body: CreatorStatusIn) -> dict:
+    updated = intake.set_creator_status(creator_id, body.status)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Creator '{creator_id}' not found")
+    return {"creator": updated}
+
+
+@app.get("/api/ideas")
+def get_ideas(status: Optional[str] = None) -> dict:
+    return {"ideas": intake.list_ideas(status=status)}
+
+
+@app.post("/api/ideas")
+def create_idea(body: IdeaIn) -> dict:
+    try:
+        entry = intake.add_idea(body.concept, body.notes, body.category, body.added_via)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"idea": entry}
+
+
+# ------------------------------------------------------------------ WebSocket live state
+@app.websocket("/ws/state")
+async def ws_state(websocket: WebSocket) -> None:
+    await websocket.accept()
+    # Ensure office_state.json exists so awatch_state yields immediately.
+    await asyncio.to_thread(state_manager.get_state)
+    try:
+        async for state in state_manager.awatch_state(poll_interval=0.4):
+            await websocket.send_json(state)
+    except WebSocketDisconnect:
+        return
+    except asyncio.CancelledError:
+        return
+
+
+# ------------------------------------------------------------------ optional static UI mount
+_DIST_DIR: Path = paths.ROOT / "office-ui" / "dist"
+if _DIST_DIR.is_dir():
+    _ASSETS_DIR = _DIST_DIR / "assets"
+    if _ASSETS_DIR.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="office-assets")
+
+    @app.get("/")
+    def serve_index():
+        return FileResponse(str(_DIST_DIR / "index.html"))
+
+
+def main() -> None:
+    import uvicorn
+
+    host = settings.get("office.api_host", "127.0.0.1")
+    port = int(settings.get("office.api_port", 8765))
+    state_manager.init_state(force=False)
+    uvicorn.run("api_server:app", host=host, port=port, reload=False)
+
+
+if __name__ == "__main__":
+    main()
