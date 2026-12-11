@@ -189,11 +189,28 @@ export default function WhiteboardDialog() {
   const [huddleLocation, setHuddleLocation] = useState<'coffee_atrium' | 'boardroom'>('boardroom')
   const [scanRunning, setScanRunning] = useState(false)
 
+  const [inboxProjects, setInboxProjects] = useState<any[]>([])
+  const [selectedProject, setSelectedProject] = useState('')
+  const [pipelineDryRun, setPipelineDryRun] = useState(true)
+  const [pipelineBusy, setPipelineBusy] = useState(false)
+  const [pipelineStarting, setPipelineStarting] = useState(false)
+
   const loadIntake = useCallback(async () => {
     try {
-      const [cRes, iRes] = await Promise.all([fetch('/api/creators'), fetch('/api/ideas')])
+      const [cRes, iRes, pRes] = await Promise.all([
+        fetch('/api/creators'),
+        fetch('/api/ideas'),
+        fetch('/api/pipeline/projects'),
+      ])
       if (cRes.ok) setCreators((await cRes.json()).creators || [])
       if (iRes.ok) setIdeas((await iRes.json()).ideas || [])
+      if (pRes.ok) {
+        const pData = await pRes.json()
+        const projs = pData.projects || []
+        setInboxProjects(projs)
+        setPipelineBusy(Boolean(pData.running))
+        setSelectedProject((prev) => prev || (projs[0]?.project ?? ''))
+      }
       const game = phaserGame.scene.keys.game as Game
       game?.network?.fetchSkills()
     } catch {
@@ -238,6 +255,43 @@ export default function WhiteboardDialog() {
       setNotice(`Error: ${err.message}`)
     } finally {
       setScanRunning(false)
+    }
+  }
+
+  const handleRunPipeline = async () => {
+    if (!selectedProject || pipelineStarting || pipelineBusy) return
+    setPipelineStarting(true)
+    setNotice(null)
+    studioSfx.play('tap')
+    try {
+      const res = await fetch('/api/pipeline/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: selectedProject,
+          dry_run: pipelineDryRun,
+          use_whisper: false,
+          background: true,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Could not start pipeline')
+      setPipelineBusy(true)
+      studioSfx.play('saved')
+      dispatch(
+        pushChatMessage({
+          author: 'Marcus',
+          createdAt: Date.now(),
+          content: `Production pipeline started for ${selectedProject} (${
+            pipelineDryRun ? 'Dry-Run QA' : 'Live Publish'
+          }). Watch Marcus -> Devon -> Chloe -> Maya on the studio floor.`,
+        })
+      )
+      dispatch(closeWhiteboardDialog())
+    } catch (err: any) {
+      setNotice(`Error: ${err.message}`)
+    } finally {
+      setPipelineStarting(false)
     }
   }
 
@@ -723,7 +777,76 @@ export default function WhiteboardDialog() {
 
         {activeTab === 'pipeline' && (
           <CardPanel style={{ flex: 1 }}>
-            <h4 style={{ margin: 0 }}>
+            <div
+              style={{
+                background: 'var(--studio-surface-raised)',
+                borderRadius: 12,
+                padding: '14px 16px',
+                border: '1px solid var(--studio-border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <h4 style={{ margin: 0 }}>Production Pipeline (Marcus -&gt; Devon -&gt; Chloe -&gt; Maya)</h4>
+                  <div style={{ fontSize: 12, color: 'var(--studio-ink-muted)', marginTop: 2 }}>
+                    Triggers live 4-agent handoff arcs, FFmpeg render, cover selection &amp; Pre-Flight QA Gate on the studio floor.
+                  </div>
+                </div>
+                <Chip
+                  size="small"
+                  color={pipelineBusy ? 'info' : 'default'}
+                  label={pipelineBusy ? 'Pipeline Running' : `${inboxProjects.length} inbox project(s)`}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <TextField
+                  select
+                  size="small"
+                  label="Inbox Project"
+                  value={selectedProject}
+                  onChange={(e) => setSelectedProject(e.target.value)}
+                  disabled={inboxProjects.length === 0 || pipelineBusy}
+                  style={{ minWidth: 250, flex: '1 1 240px' }}
+                >
+                  {inboxProjects.length === 0 ? (
+                    <MenuItem value="" disabled>
+                      No clip folders found in inbox/
+                    </MenuItem>
+                  ) : (
+                    inboxProjects.map((p) => (
+                      <MenuItem key={p.project} value={p.project}>
+                        {p.project} ({p.clip_count} clips{p.has_final_reel ? ' · rendered' : ''})
+                      </MenuItem>
+                    ))
+                  )}
+                </TextField>
+
+                <Chip
+                  clickable
+                  variant={pipelineDryRun ? 'filled' : 'outlined'}
+                  color={pipelineDryRun ? 'secondary' : 'warning'}
+                  label={pipelineDryRun ? 'Mode: Dry-Run (Local + QA)' : 'Mode: Live Publish (R2 + IG)'}
+                  onClick={() => setPipelineDryRun((v) => !v)}
+                  disabled={pipelineBusy || pipelineStarting}
+                />
+
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<PlayArrowIcon />}
+                  disabled={!selectedProject || pipelineBusy || pipelineStarting}
+                  onClick={handleRunPipeline}
+                >
+                  {pipelineStarting ? 'Starting...' : pipelineBusy ? 'Running on floor' : 'Run Pipeline'}
+                </Button>
+              </div>
+            </div>
+
+            <h4 style={{ margin: '4px 0 0' }}>
               Active Series: Day {officeState.studio.active_series_day} · Next Daily Sync:{' '}
               {officeState.studio.next_daily_scan} MYT
             </h4>

@@ -38,6 +38,7 @@ AGENT_SKILLS_FILE = MEMORY_DIR / "agent_skills.json"
 
 OFFICE_STATE_FILE = STATE_DIR / "office_state.json"
 TELEGRAM_STATE_FILE = STATE_DIR / "telegram_state.json"
+ORCHESTRATOR_STATE_FILE = STATE_DIR / "orchestrator_state.json"
 
 ALL_DIRS = [
     CONFIG_DIR, MEMORY_DIR, STATE_DIR, INBOX_DIR, WORKSPACE_DIR, OUTPUT_DIR,

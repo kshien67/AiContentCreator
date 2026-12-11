@@ -17,6 +17,7 @@ output/*
 inbox/*
 !inbox/README.md
 state/office_state.json
+state/orchestrator_state.json
 assets/bgm/*
 !assets/bgm/README.md
 

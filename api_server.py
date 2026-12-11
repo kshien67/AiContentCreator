@@ -8,6 +8,7 @@ or:
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import orchestrator
 from agents import researcher, state_manager, studio_discussions
 from core import intake, paths, settings
 from core.jsonstore import read_json
@@ -68,6 +70,14 @@ class ScanIn(BaseModel):
     include_retrospective: bool = True
 
 
+class PipelineRunIn(BaseModel):
+    project: str = Field(..., min_length=1, max_length=120)
+    dry_run: bool = True
+    use_whisper: bool = False
+    immediate: bool = False
+    background: bool = False
+
+
 class AgentStatusIn(BaseModel):
     status: Literal["IDLE", "WORKING", "DONE", "ERROR"]
     task_summary: str = Field(..., min_length=1, max_length=500)
@@ -78,6 +88,8 @@ class AgentStatusIn(BaseModel):
 
 
 _scan_lock = asyncio.Lock()
+_pipeline_lock = asyncio.Lock()
+_log = logging.getLogger("simmer.api")
 
 
 # ------------------------------------------------------------------ health & state
@@ -251,6 +263,74 @@ async def trigger_elena_scan(body: Optional[ScanIn] = None) -> dict:
         )
     return {
         "scan": result,
+        "state": state_manager.get_state(),
+    }
+
+
+@app.get("/api/pipeline/projects")
+def get_pipeline_projects() -> dict:
+    return {
+        "projects": orchestrator.list_inbox_projects(),
+        "running": _pipeline_lock.locked(),
+    }
+
+
+@app.post("/api/pipeline/run")
+async def run_production_pipeline(body: PipelineRunIn) -> dict:
+    try:
+        safe_project = paths.sanitize_project_name(body.project)
+        inbox_dir = paths.project_inbox(safe_project)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not inbox_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Project '{safe_project}' not found in inbox/")
+    from core import media as media_mod
+
+    if not media_mod.list_video_clips(inbox_dir):
+        raise HTTPException(status_code=404, detail=f"No video clips found in inbox/{safe_project}/")
+
+    if _pipeline_lock.locked():
+        raise HTTPException(status_code=409, detail="A production pipeline run is already in progress.")
+
+    if body.background:
+        await _pipeline_lock.acquire()
+
+        async def _bg_runner() -> None:
+            try:
+                await asyncio.to_thread(
+                    orchestrator.run_project_pipeline,
+                    safe_project,
+                    dry_run=body.dry_run,
+                    use_whisper=body.use_whisper,
+                    immediate=body.immediate,
+                )
+            except Exception:
+                _log.exception("Background pipeline failed for %s", safe_project)
+            finally:
+                if _pipeline_lock.locked():
+                    _pipeline_lock.release()
+
+        asyncio.create_task(_bg_runner())
+        return {
+            "ok": True,
+            "accepted": True,
+            "project": safe_project,
+            "dry_run": body.dry_run,
+            "status": "started",
+        }
+
+    async with _pipeline_lock:
+        result = await asyncio.to_thread(
+            orchestrator.run_project_pipeline,
+            safe_project,
+            dry_run=body.dry_run,
+            use_whisper=body.use_whisper,
+            immediate=body.immediate,
+        )
+    return {
+        "ok": bool(result.get("ok")),
+        "pipeline": result,
         "state": state_manager.get_state(),
     }
 
