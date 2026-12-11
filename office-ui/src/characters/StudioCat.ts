@@ -25,6 +25,11 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
   private animClock = 0
   private zzzClock = 0
   private busyUntil = 0
+  private dancingUntil = 0
+  private danceArrived = false
+  private danceClock = 0
+  private danceNoteClock = 0
+  private danceTween?: Phaser.Tweens.Tween
   bubbleText: string | null = null
   private bubbleTimer?: number
 
@@ -61,15 +66,41 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
     if (scene.textures.exists('cat_mochi')) return
     const fw = 24
     const fh = 24
-    const count = 4 // 0: idle, 1: walkA, 2: walkB, 3: nap
+    const count = 6 // 0: idle, 1: walkA, 2: walkB, 3: nap, 4: danceA, 5: danceB
     const c = scene.textures.createCanvas('cat_mochi', fw * count, fh)
     if (!c) return
     const ctx = c.getContext()
 
-    const drawCat = (ox: number, step: number, sleeping: boolean) => {
+    const drawCat = (ox: number, step: number, sleeping: boolean, dancePose = 0) => {
       const px = (x: number, y: number, w: number, h: number, col: string) => {
         ctx.fillStyle = col
         ctx.fillRect(ox + x, y, w, h)
+      }
+      if (dancePose > 0) {
+        const upLeft = dancePose === 1
+        // Standing hind-leg boogie!
+        px(7, 4, 3, 3, '#c86e22')
+        px(14, 4, 3, 3, '#c86e22')
+        px(7, 5, 10, 6, '#ef9c49')
+        px(10, 5, 4, 1, '#b85e19')
+        // Happy ^ ^ eyes + rosy cheeks
+        px(9, 7, 2, 1, '#221712')
+        px(13, 7, 2, 1, '#221712')
+        px(8, 9, 2, 1, '#fb7185')
+        px(14, 9, 2, 1, '#fb7185')
+        px(11, 9, 2, 1, '#f48fb1')
+        // Torso + cream belly
+        px(8, 11, 8, 8, '#e58e3c')
+        px(10, 12, 4, 6, '#f8e6cc')
+        // Dancing paws raised asymmetrically!
+        px(4, upLeft ? 8 : 13, 4, 2, '#f8e6cc')
+        px(16, upLeft ? 13 : 8, 4, 2, '#f8e6cc')
+        // Swishing tail
+        px(upLeft ? 16 : 5, 14, 3, 2, '#c86e22')
+        // Tapping hind paws
+        px(8, upLeft ? 18 : 19, 3, 3, '#f8e6cc')
+        px(13, upLeft ? 19 : 18, 3, 3, '#f8e6cc')
+        return
       }
       if (sleeping) {
         // Curled sleeping tabby
@@ -109,6 +140,8 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
     drawCat(fw, 1, false)
     drawCat(fw * 2, 2, false)
     drawCat(fw * 3, 0, true)
+    drawCat(fw * 4, 0, false, 1)
+    drawCat(fw * 5, 0, false, 2)
     c.refresh()
 
     const tex = scene.textures.get('cat_mochi')
@@ -118,11 +151,63 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
   }
 
   walkToPoint(x: number, y: number, speed = 88) {
+    this.stopDanceParty()
     this.nappingUntil = 0
     const pts = this.navGrid.findPath(this.x, this.y, x, y)
     this.waypoints = pts
     this.busyUntil = this.scene.time.now + 5000
     ;(this as any)._catSpeed = speed
+  }
+
+  startDanceParty(centerX: number, centerY: number, durationMs = 7400) {
+    this.stopDanceParty()
+    this.nappingUntil = 0
+    const now = this.scene.time.now
+    this.dancingUntil = now + durationMs
+    this.busyUntil = this.dancingUntil
+    this.danceClock = 0
+    this.danceNoteClock = 0
+
+    if (Math.hypot(centerX - this.x, centerY - this.y) <= 28) {
+      this.waypoints = []
+      this.beginDanceGroove()
+    } else {
+      this.danceArrived = false
+      const pts = this.navGrid.findPath(this.x, this.y, centerX, centerY)
+      this.waypoints = pts
+      ;(this as any)._catSpeed = 136
+    }
+  }
+
+  private beginDanceGroove() {
+    if (this.danceArrived) return
+    this.danceArrived = true
+    clearTimeout(this.bubbleTimer)
+    this.bubbleText = 'Meow! ♪ Party time! ♫'
+    this.bubbleTimer = window.setTimeout(() => {
+      this.bubbleText = null
+    }, 3600)
+    this.danceTween = this.scene.tweens.add({
+      targets: this,
+      scaleY: 1.14,
+      scaleX: 0.94,
+      angle: { from: -10, to: 10 },
+      duration: 190,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    })
+  }
+
+  stopDanceParty() {
+    this.dancingUntil = 0
+    this.danceArrived = false
+    if (this.danceTween) {
+      this.danceTween.stop()
+      this.danceTween = undefined
+    }
+    this.setAngle(0)
+    this.setScale(1)
   }
 
   reactHappy(msg = 'Purr~ ♥') {
@@ -156,9 +241,13 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
         this.waypoints.shift()
         if (this.waypoints.length === 0) {
           body?.setVelocity(0, 0)
-          this.setFrame(0)
-          if (Math.random() < 0.55) {
-            this.nappingUntil = t + Phaser.Math.Between(6000, 12000)
+          if (t < this.dancingUntil) {
+            this.beginDanceGroove()
+          } else {
+            this.setFrame(0)
+            if (Math.random() < 0.55) {
+              this.nappingUntil = t + Phaser.Math.Between(6000, 12000)
+            }
           }
         }
       } else {
@@ -169,19 +258,36 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
       }
     } else {
       body?.setVelocity(0, 0)
-      if (t < this.nappingUntil) {
-        this.setFrame(3)
-        this.zzzClock += dt
-        if (this.zzzClock >= 1900) {
-          this.zzzClock = 0
-          ;(this.scene as any).atmosphere?.spawnFloatingSymbol(this.x + 6, this.y - 12, 'zzz')
+      if (t < this.dancingUntil) {
+        if (!this.danceArrived) this.beginDanceGroove()
+        this.danceClock += dt
+        this.danceNoteClock += dt
+        const pose = Math.floor(this.danceClock / 170) % 2 === 0 ? 4 : 5
+        this.setFrame(pose)
+        this.setFlipX(Math.floor(this.danceClock / 680) % 2 === 1)
+        if (this.danceNoteClock >= 580) {
+          this.danceNoteClock = 0
+          const sym = Math.random() < 0.65 ? 'note' : 'heart'
+          ;(this.scene as any).atmosphere?.spawnFloatingSymbol(this.x + Phaser.Math.Between(-8, 8), this.y - 16, sym)
         }
       } else {
-        this.setFrame(0)
-        if (t >= this.nextMoveAt && t >= this.busyUntil) {
-          this.nextMoveAt = t + Phaser.Math.Between(9000, 17000)
-          const spot = Phaser.Utils.Array.GetRandom(CAT_SUNSPOTS)
-          this.walkToPoint(spot.x, spot.y, 78)
+        if (this.danceArrived || this.danceTween) {
+          this.stopDanceParty()
+        }
+        if (t < this.nappingUntil) {
+          this.setFrame(3)
+          this.zzzClock += dt
+          if (this.zzzClock >= 1900) {
+            this.zzzClock = 0
+            ;(this.scene as any).atmosphere?.spawnFloatingSymbol(this.x + 6, this.y - 12, 'zzz')
+          }
+        } else {
+          this.setFrame(0)
+          if (t >= this.nextMoveAt && t >= this.busyUntil) {
+            this.nextMoveAt = t + Phaser.Math.Between(9000, 17000)
+            const spot = Phaser.Utils.Array.GetRandom(CAT_SUNSPOTS)
+            this.walkToPoint(spot.x, spot.y, 78)
+          }
         }
       }
     }

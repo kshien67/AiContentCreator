@@ -41,15 +41,15 @@ export const MAP_PX_W = MAP_TILES_W * 32
 export const MAP_PX_H = MAP_TILES_H * 32
 
 const ROOM_PLAQUES = [
-  { id: 'elena', label: 'Research Library', department: 'Elena', tx: 8.5, ty: 9.85 },
-  { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 19.5, ty: 9.85 },
-  { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 9.85 },
-  { id: 'pantry', label: 'Test Kitchen & Pantry', department: 'Rec Wing', tx: 49.5, ty: 9.85 },
-  { id: 'badminton', label: 'Badminton Court', department: 'East Rec', tx: 49.0, ty: 14.15 },
-  { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 19.85 },
-  { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 19.85 },
-  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 33.2, ty: 19.85 },
-  { id: 'snooker', label: 'Snooker & Hoops', department: 'Rec Wing', tx: 49.5, ty: 19.85 },
+  { id: 'elena', label: 'Research Library', department: 'Elena', tx: 11.4, ty: 11.9 },
+  { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 22.8, ty: 11.9 },
+  { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 30.2, ty: 11.9 },
+  { id: 'pantry', label: 'Test Kitchen & Pantry', department: 'Kitchen', tx: 46.4, ty: 11.9 },
+  { id: 'badminton', label: 'Badminton Court', department: 'East Rec', tx: 52.8, ty: 11.9 },
+  { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 6.4, ty: 21.9 },
+  { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 18.4, ty: 21.9 },
+  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 38.6, ty: 21.9 },
+  { id: 'snooker', label: 'Snooker & Hoops', department: 'Rec Wing', tx: 46.8, ty: 21.9 },
 ]
 
 // Spacious meeting spots (>= 86px apart) so agents & nameplates never collide
@@ -90,6 +90,8 @@ export default class Game extends Phaser.Scene {
   private prevStatuses = new Map<AgentId, AgentStatusType>()
   private followingAgent: AgentId | null = null
   private lastOverlayEmit = 0
+  private lastCelebrationAt = 0
+  private prevAllDone = false
 
   // Smooth click-and-drag observer camera state
   private isPointerDown = false
@@ -389,7 +391,7 @@ export default class Game extends Phaser.Scene {
     if (st.low_power_mode) return
     const idleAgents = AGENT_ORDER.filter((id) => this.agentMap.get(id)?.isAvailableForHuddle())
     if (idleAgents.length < 2) return
-    this.network.triggerHuddle()
+    this.network.triggerHuddle(undefined, idleAgents.slice(0, Math.min(3, idleAgents.length)))
   }
 
   triggerFunActivity(kind?: StudioActivityKind): boolean {
@@ -402,6 +404,11 @@ export default class Game extends Phaser.Scene {
   }
 
   private playHuddleChoreography(huddle: HuddleRecord) {
+    const activeParticipants = huddle.participants.filter(
+      (aid) => this.agentMap.get(aid)?.currentStatus === 'IDLE'
+    )
+    if (activeParticipants.length === 0) return
+
     this.huddleTimers.forEach((tm) => tm.remove(false))
     this.huddleTimers = []
 
@@ -413,12 +420,12 @@ export default class Game extends Phaser.Scene {
         id: huddle.id,
         topic: huddle.topic,
         location: huddle.location,
-        participants: huddle.participants,
+        participants: activeParticipants,
       })
     )
 
     const locLabel = huddle.location === 'boardroom' ? 'Briefing Boardroom' : 'Coffee Atrium'
-    const names = huddle.participants.map((id) => AGENT_BLUEPRINTS[id]?.name || id).join(', ')
+    const names = activeParticipants.map((id) => AGENT_BLUEPRINTS[id]?.name || id).join(', ')
     store.dispatch(
       pushSystemMessage({
         author: `${names}`,
@@ -427,7 +434,7 @@ export default class Game extends Phaser.Scene {
     )
 
     const spots = HUDDLE_SPOTS[huddle.location] || HUDDLE_SPOTS.coffee_atrium
-    huddle.participants.forEach((aid, idx) => {
+    activeParticipants.forEach((aid, idx) => {
       const npc = this.agentMap.get(aid)
       const spot = spots[idx % spots.length]
       npc?.joinHuddle(huddle.location, spot)
@@ -436,13 +443,17 @@ export default class Game extends Phaser.Scene {
     const walkInMs = 3400
     const turnIntervalMs = 3400
 
-    huddle.turns.forEach((turn, i) => {
+    const validTurns = huddle.turns.filter((turn) => activeParticipants.includes(turn.speaker))
+    validTurns.forEach((turn, i) => {
       const tm = this.time.delayedCall(walkInMs + i * turnIntervalMs, () => {
         const speakerNpc = this.agentMap.get(turn.speaker)
-        if (!speakerNpc) return
-        huddle.participants.forEach((pid) => {
+        if (!speakerNpc || speakerNpc.currentStatus !== 'IDLE') return
+        activeParticipants.forEach((pid) => {
           if (pid !== turn.speaker) {
-            this.agentMap.get(pid)?.faceToward(speakerNpc.x, speakerNpc.y)
+            const listener = this.agentMap.get(pid)
+            if (listener?.currentStatus === 'IDLE') {
+              listener.faceToward(speakerNpc.x, speakerNpc.y)
+            }
           }
         })
         speakerNpc.speakHuddleLine(turn.text)
@@ -457,7 +468,7 @@ export default class Game extends Phaser.Scene {
       this.huddleTimers.push(tm)
     })
 
-    const finaleDelay = walkInMs + huddle.turns.length * turnIntervalMs + 600
+    const finaleDelay = walkInMs + validTurns.length * turnIntervalMs + 600
     const finaleTimer = this.time.delayedCall(finaleDelay, () => {
       huddle.skills_gained.forEach((sg, idx) => {
         const npc = this.agentMap.get(sg.agent_id)
@@ -475,7 +486,7 @@ export default class Game extends Phaser.Scene {
 
       if (huddle.idea_created) {
         studioSfx.play('saved')
-        const leadNpc = this.agentMap.get(huddle.participants[0])
+        const leadNpc = this.agentMap.get(activeParticipants[0])
         if (leadNpc) {
           this.atmosphere.spawnLearningToast(
             leadNpc.x,
@@ -495,8 +506,11 @@ export default class Game extends Phaser.Scene {
     this.huddleTimers.push(finaleTimer)
 
     const endTimer = this.time.delayedCall(finaleDelay + 3500, () => {
-      huddle.participants.forEach((aid) => {
-        this.agentMap.get(aid)?.leaveHuddle()
+      activeParticipants.forEach((aid) => {
+        const npc = this.agentMap.get(aid)
+        if (npc?.currentStatus === 'IDLE') {
+          npc.leaveHuddle()
+        }
       })
       this.atmosphere?.setHuddleHalo(null)
       this.huddlePlaying = false
@@ -539,13 +553,11 @@ export default class Game extends Phaser.Scene {
 
     const rooms: OverlayRoomPlaque[] = ROOM_PLAQUES.map((p) => {
       const pos = project(p.tx * 32, p.ty * 32)
-      const clampedSx =
-        pos.visible && vw > 260 ? Math.min(Math.max(pos.sx, 114), vw - 118) : pos.sx
       return {
         id: p.id,
         label: p.label,
         department: p.department,
-        sx: clampedSx,
+        sx: pos.sx,
         sy: pos.sy,
         visible: pos.visible,
       }
@@ -653,6 +665,7 @@ export default class Game extends Phaser.Scene {
     if (doc.low_power_mode) {
       this.activities?.interruptAll()
     }
+    const prevMaya = this.prevStatuses.get('maya')
     for (let i = 0; i < AGENT_ORDER.length; i++) {
       const id = AGENT_ORDER[i]
       const ag = doc.agents[id]
@@ -707,6 +720,25 @@ export default class Game extends Phaser.Scene {
       if (this.scene.isPaused('background')) {
         this.scene.resume('background')
       }
+    }
+
+    // Victory Celebration Party when Maya finishes publishing OR all 5 agents hit DONE (Celebrate!)
+    const allDone = AGENT_ORDER.every((id) => doc.agents[id]?.status === 'DONE')
+    const mayaFinished = prevMaya === 'WORKING' && doc.agents.maya?.status === 'DONE'
+    const shouldCelebrate = (allDone && !this.prevAllDone) || mayaFinished
+    this.prevAllDone = allDone
+
+    if (
+      shouldCelebrate &&
+      !doc.low_power_mode &&
+      this.time.now - this.lastCelebrationAt > 12000
+    ) {
+      this.lastCelebrationAt = this.time.now
+      this.time.delayedCall(350, () => {
+        if (this.activities?.triggerActivity('victory_party', true) && !this.followingAgent) {
+          this.panToWorld(826, 520)
+        }
+      })
     }
   }
 

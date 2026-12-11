@@ -6,6 +6,7 @@ import { BackgroundMode } from '../types/BackgroundMode'
 import store from '../stores'
 
 export type StudioActivityKind =
+  | 'victory_party'
   | 'snooker'
   | 'badminton'
   | 'coffee_break'
@@ -23,6 +24,7 @@ export type StudioActivityKind =
   | 'pet_mochi'
 
 export const ACTIVITY_MENU: Array<{ kind: StudioActivityKind; label: string; zone: string }> = [
+  { kind: 'victory_party', label: 'Victory Party 🥂', zone: 'Atrium' },
   { kind: 'snooker', label: 'Snooker Match', zone: 'Rec Lounge' },
   { kind: 'badminton', label: 'Badminton Rally', zone: 'East Court' },
   { kind: 'wok_flip', label: 'Wok Pan Flip', zone: 'Pantry' },
@@ -52,6 +54,16 @@ export default class StudioActivities {
   private activeCleanups = new Set<() => void>()
   private pantryIdx = 0
   private coffeeIdx = 0
+  private snookerBalls: Phaser.GameObjects.Arc[] = []
+  private snookerResetSpecs = [
+    { x: 1538, y: 810, c: 0xfefefe }, // Cue ball
+    { x: 1578, y: 810, c: 0xef4444 }, // Apex red
+    { x: 1585, y: 805, c: 0xfacc15 }, // Yellow
+    { x: 1585, y: 815, c: 0x3b82f6 }, // Blue
+    { x: 1592, y: 800, c: 0x22c55e }, // Green
+    { x: 1592, y: 810, c: 0x18181b }, // Black 8-ball
+    { x: 1592, y: 820, c: 0xf43f5e }, // Rose red
+  ]
 
   constructor(scene: Phaser.Scene, agentMap: Map<AgentId, AgentNPC>, cat?: StudioCat) {
     this.scene = scene
@@ -59,6 +71,7 @@ export default class StudioActivities {
     this.cat = cat
 
     this.drawWingArchitectureProps()
+    this.initSnookerRack()
     this.registerClickableZones()
 
     // Autonomous fun moment every 15-24s when idle agents exist & Devon isn't encoding FFmpeg
@@ -73,7 +86,20 @@ export default class StudioActivities {
   private drawWingArchitectureProps() {
     const g = this.scene.add.graphics().setDepth(3)
 
-    // 1. Indoor Badminton Court markings (x = 45..53, y = 15..19 -> 1440..1696, 480..608)
+    // 1. Checkered Ceramic Floor for Test Kitchen & Pantry (x = 44..55, y = 3..10 -> 1412..1788, 100..348)
+    const floor = this.scene.add.graphics().setDepth(2)
+    const tileSz = 16
+    for (let fy = 100; fy < 344; fy += tileSz) {
+      for (let fx = 1412; fx < 1780; fx += tileSz) {
+        const even = ((Math.floor(fx / tileSz) + Math.floor(fy / tileSz)) % 2) === 0
+        floor.fillStyle(even ? 0xede3cf : 0xddd1ba, 0.96)
+        floor.fillRect(fx, fy, tileSz, tileSz)
+      }
+    }
+    floor.lineStyle(1, 0xc3b59b, 0.7)
+    floor.strokeRect(1412, 100, 368, 244)
+
+    // 2. Indoor Badminton Court markings (x = 45..53, y = 15..19 -> 1440..1696, 480..608)
     const cx = 1456
     const cy = 492
     const cw = 224
@@ -95,31 +121,196 @@ export default class StudioActivities {
       net.lineBetween(netX - 2, ny, netX + 2, ny)
     }
 
-    // 2. Kitchenette Countertop Appliances (Pantry x = 46..51, y = 5..6 -> y ~ 170)
-    const kp = this.scene.add.graphics().setDepth(215)
-    // Portable Induction Stove & Wok at tx=47.4, ty=5.35 (x=1517, y=171)
-    kp.fillStyle(0x28262b, 1)
-    kp.fillRoundedRect(1504, 166, 26, 16, 3)
-    kp.fillStyle(0x3a373f, 1)
-    kp.fillCircle(1517, 174, 7)
-    kp.fillStyle(0xc8743c, 1)
-    kp.fillRect(1524, 173, 7, 2)
-    // Ramen Mat + Chopsticks at tx=49.2 (x=1574, y=174)
-    kp.fillStyle(0xd99b52, 1)
-    kp.fillRoundedRect(1560, 167, 24, 14, 2)
-    // Metallic Two-Slot Toaster at tx=51.1 (x=1635, y=172)
-    kp.fillStyle(0xcfd6de, 1)
-    kp.fillRoundedRect(1624, 165, 20, 14, 3)
-    kp.fillStyle(0x2a2524, 1)
-    kp.fillRect(1627, 168, 5, 4)
-    kp.fillRect(1635, 168, 5, 4)
+    // 3. Kitchen Backsplash & Overhead Pantry Wall Shelf (centered cleanly between windows: x = 1522..1624)
+    const wallArt = this.scene.add.graphics().setDepth(155)
+    wallArt.fillStyle(0xf6f0e4, 0.96)
+    wallArt.fillRect(1522, 86, 102, 34)
+    wallArt.lineStyle(1, 0xd4c8b4, 0.8)
+    for (let bx = 1522; bx <= 1624; bx += 16) {
+      wallArt.lineBetween(bx, 86, bx, 120)
+    }
+    wallArt.lineBetween(1522, 97, 1624, 97)
+    wallArt.lineBetween(1522, 108, 1624, 108)
+    // Oak floating wall shelf
+    wallArt.fillStyle(0x9b6434, 1)
+    wallArt.fillRoundedRect(1525, 96, 96, 5, 1.5)
+    wallArt.fillStyle(0x6b4220, 1)
+    wallArt.fillRect(1532, 101, 4, 4)
+    wallArt.fillRect(1610, 101, 4, 4)
+    // Spice jars, soy bottle, oil cruet & mugs on shelf
+    const jarColors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b2f2f, 0xd97706]
+    jarColors.forEach((col, i) => {
+      wallArt.fillStyle(col, 1)
+      wallArt.fillRect(1529 + i * 11, 84 + (i % 2), 7, 11 - (i % 2))
+      wallArt.fillStyle(0xd4a373, 1)
+      wallArt.fillRect(1530 + i * 11, 82 + (i % 2), 5, 2)
+    })
+    // Hanging copper ladle & cast-iron skillet beneath shelf
+    wallArt.fillStyle(0x3f3f46, 1)
+    wallArt.fillRect(1588, 101, 2, 7)
+    wallArt.fillCircle(1589, 111, 4.5)
+    wallArt.fillStyle(0xd97706, 1)
+    wallArt.fillRect(1602, 101, 2, 8)
+    wallArt.fillCircle(1603, 110, 3)
+    // Ceramic mugs
+    wallArt.fillStyle(0xfaf5eb, 1)
+    wallArt.fillRect(1590, 88, 7, 8)
+    wallArt.fillStyle(0x38bdf8, 1)
+    wallArt.fillRect(1602, 88, 7, 8)
 
-    // 3. Paper-Ball Wastebasket Hoop (Rec Lounge x=53.4, y=24.4 -> x=1708, y=780)
+    // 4. Tall Stainless-Steel Double-Door Fridge (x = 1672..1708, y = 108..182)
+    const fridge = this.scene.add.graphics().setDepth(216)
+    fridge.fillStyle(0x1f242c, 0.28)
+    fridge.fillEllipse(1690, 183, 38, 8) // grounding shadow
+    fridge.fillStyle(0xc8d0da, 1)
+    fridge.fillRoundedRect(1672, 108, 36, 74, 3)
+    fridge.lineStyle(1.5, 0x64748b, 1)
+    fridge.strokeRoundedRect(1672, 108, 36, 74, 3)
+    // Doors split + ice dispenser
+    fridge.lineBetween(1690, 110, 1690, 160)
+    fridge.lineBetween(1673, 160, 1707, 160) // bottom freezer drawer
+    fridge.fillStyle(0x334155, 1)
+    fridge.fillRoundedRect(1676, 126, 9, 14, 1.5)
+    fridge.fillStyle(0x93c5fd, 0.85)
+    fridge.fillRect(1678, 129, 5, 3)
+    // Chrome handles + colorful recipe sticky notes/magnets
+    fridge.fillStyle(0xe2e8f0, 1)
+    fridge.fillRect(1687, 122, 2, 18)
+    fridge.fillRect(1692, 122, 2, 18)
+    fridge.fillRect(1682, 163, 16, 2)
+    fridge.fillStyle(0xfef08a, 1)
+    fridge.fillRect(1696, 115, 7, 7)
+    fridge.fillStyle(0xfb7185, 1)
+    fridge.fillRect(1699, 126, 5, 5)
+
+    // 5. Butcher-Block Prep Counter, Cream Shaker Cabinets & Full Appliances (x = 1472..1664, y = 132..192)
+    const kp = this.scene.add.graphics().setDepth(215)
+    // Cream lower Shaker cabinetry
+    kp.fillStyle(0xe8dfd1, 1)
+    kp.fillRoundedRect(1474, 164, 188, 28, 2)
+    kp.lineStyle(1, 0x9c8b74, 1)
+    kp.strokeRoundedRect(1474, 164, 188, 28, 2)
+    for (let cxDoor = 1478; cxDoor < 1656; cxDoor += 31) {
+      kp.strokeRect(cxDoor, 168, 26, 20)
+      kp.fillStyle(0xb47b38, 1)
+      kp.fillCircle(cxDoor + 22, 176, 1.5)
+    }
+    // Warm honey butcher-block countertop
+    kp.fillStyle(0xd49b63, 1)
+    kp.fillRoundedRect(1472, 140, 192, 25, 3)
+    kp.fillStyle(0xbe824a, 1)
+    kp.fillRect(1472, 161, 192, 4)
+    kp.lineStyle(1, 0xb2763e, 0.55)
+    kp.lineBetween(1476, 147, 1660, 147)
+    kp.lineBetween(1476, 154, 1660, 154)
+
+    // (a) Stainless Kitchen Sink & Gooseneck Faucet (x = 1478..1504)
+    kp.fillStyle(0x94a3b8, 1)
+    kp.fillRoundedRect(1478, 143, 24, 15, 2)
+    kp.fillStyle(0x64748b, 1)
+    kp.fillRoundedRect(1481, 146, 18, 10, 1.5)
+    kp.fillStyle(0x1e293b, 1)
+    kp.fillCircle(1490, 151, 2)
+    kp.lineStyle(2, 0xe2e8f0, 1)
+    kp.lineBetween(1490, 144, 1490, 136)
+    kp.lineBetween(1490, 136, 1495, 139)
+    kp.fillStyle(0x34d399, 1)
+    kp.fillRect(1499, 138, 4, 6) // dish soap pump
+
+    // (b) Glowing Induction Stove + Wok with Golden Stir-Fry (center x = 1524, y = 151)
+    kp.fillStyle(0x1f2026, 1)
+    kp.fillRoundedRect(1508, 142, 34, 18, 2)
+    kp.lineStyle(1.5, 0xf97316, 0.9)
+    kp.strokeCircle(1521, 151, 7)
+    kp.fillStyle(0x333742, 1)
+    kp.fillCircle(1521, 151, 8)
+    kp.fillStyle(0xfbbf24, 0.9)
+    kp.fillEllipse(1521, 151, 10, 6)
+    kp.fillStyle(0x22c55e, 1)
+    kp.fillCircle(1519, 150, 1.8)
+    kp.fillCircle(1523, 152, 1.8)
+    kp.fillStyle(0xc8743c, 1)
+    kp.fillRect(1529, 150, 10, 2.5) // wooden wok handle
+
+    // (c) Cutting Board + Fresh Greens + Chef Knife + Ramen Bowl (center x = 1574, y = 151)
+    kp.fillStyle(0xe8bf8a, 1)
+    kp.fillRoundedRect(1548, 143, 20, 15, 2)
+    kp.fillStyle(0x22c55e, 1)
+    kp.fillCircle(1554, 149, 2.2)
+    kp.fillCircle(1558, 152, 2)
+    kp.fillStyle(0xef4444, 1)
+    kp.fillCircle(1562, 148, 2)
+    kp.fillStyle(0xe2e8f0, 1)
+    kp.fillRect(1553, 154, 10, 2) // knife blade
+    // Ramen bowl
+    kp.fillStyle(0xf8fafc, 1)
+    kp.fillCircle(1579, 151, 7)
+    kp.fillStyle(0xf97316, 0.9)
+    kp.fillCircle(1579, 151, 5)
+    kp.lineStyle(1, 0x92400e, 1)
+    kp.lineBetween(1582, 144, 1588, 155) // chopsticks
+
+    // (d) Matte Espresso Maker + Ceramic Cup (x = 1596..1620)
+    kp.fillStyle(0x292524, 1)
+    kp.fillRoundedRect(1596, 139, 18, 18, 2)
+    kp.fillStyle(0xd6d3d1, 1)
+    kp.fillRect(1599, 144, 12, 6)
+    kp.fillStyle(0x22c55e, 1)
+    kp.fillCircle(1610, 141, 1.3)
+    kp.fillStyle(0xfefefe, 1)
+    kp.fillRect(1602, 151, 6, 5)
+
+    // (e) Chrome 2-Slot Toaster + Toast + Fruit Bowl (center x = 1636, y = 151)
+    kp.fillStyle(0xcbd5e1, 1)
+    kp.fillRoundedRect(1624, 143, 20, 14, 3)
+    kp.fillStyle(0xd99b52, 1)
+    kp.fillRect(1627, 139, 5, 5)
+    kp.fillRect(1636, 139, 5, 5)
+    kp.fillStyle(0x334155, 1)
+    kp.fillRect(1644, 147, 2, 5)
+    kp.fillStyle(0xfaf5eb, 1)
+    kp.fillCircle(1654, 152, 6)
+    kp.fillStyle(0xef4444, 1)
+    kp.fillCircle(1652, 151, 2.5)
+    kp.fillStyle(0xf59e0b, 1)
+    kp.fillCircle(1656, 152, 2.3)
+
+    // 6. Pantry Taste-Test Table Checkered Runner & Sauce Bottles cleanly atop tabletop (y = 249..266)
+    const tableCloth = this.scene.add.graphics().setDepth(290)
+    for (let tx = 0; tx < 4; tx++) {
+      tableCloth.fillStyle(tx % 2 === 0 ? 0xdc2626 : 0xfef3c7, 0.92)
+      tableCloth.fillRect(1456 + tx * 8, 254, 8, 11)
+    }
+    tableCloth.fillStyle(0x3b2f2f, 1)
+    tableCloth.fillRect(1468, 249, 4, 6) // soy sauce
+    tableCloth.fillStyle(0xef4444, 1)
+    tableCloth.fillRect(1476, 250, 4, 5) // chili sauce
+
+    // 7. Paper-Ball Wastebasket Hoop (Rec Lounge x=53.4, y=24.4 -> x=1708, y=780)
     const bin = this.scene.add.graphics().setDepth(782)
     bin.fillStyle(0x4b5563, 1)
     bin.fillRoundedRect(1698, 770, 20, 22, 3)
     bin.lineStyle(2.5, 0xf59e0b, 1)
     bin.strokeEllipse(1708, 770, 20, 7)
+  }
+
+  /** Persistent 7-ball snooker triangle rack sitting cleanly inside the green felt (1520..1616, 784..836) */
+  private initSnookerRack() {
+    this.snookerBalls = this.snookerResetSpecs.map((b) =>
+      this.scene.add
+        .circle(b.x, b.y, 3.1, b.c)
+        .setStrokeStyle(0.9, 0x18181b, 0.85)
+        .setDepth(885)
+    )
+  }
+
+  private resetSnookerRack() {
+    this.snookerBalls.forEach((ball, idx) => {
+      this.scene.tweens.killTweensOf(ball)
+      const spec = this.snookerResetSpecs[idx]
+      if (!spec || !ball.scene) return
+      ball.setPosition(spec.x, spec.y).setAlpha(1).setScale(1)
+    })
   }
 
   private registerClickableZones() {
@@ -138,14 +329,14 @@ export default class StudioActivities {
       })
     }
 
-    // Snooker table (tx=47..51, ty=25..28 -> center 1568, 848)
-    bindZone(1568, 848, 128, 96, () => this.triggerActivity('snooker', true))
+    // Snooker table exact green felt center (1568, 810)
+    bindZone(1568, 810, 128, 96, () => this.triggerActivity('snooker', true))
 
     // Badminton court (1456..1680, 492..596)
     bindZone(1568, 544, 224, 110, () => this.triggerActivity('badminton', true))
 
-    // Pantry counter (1472..1664, 160..216)
-    bindZone(1568, 188, 192, 60, () => {
+    // Test Kitchen & Pantry counter (1472..1664, 132..192)
+    bindZone(1568, 166, 192, 64, () => {
       const seq: StudioActivityKind[] = ['wok_flip', 'spicy_ramen', 'burnt_toast']
       const pick = seq[this.pantryIdx % seq.length]
       this.pantryIdx++
@@ -180,6 +371,14 @@ export default class StudioActivities {
     return Phaser.Utils.Array.Shuffle(list)
   }
 
+  private getFreeAgentsNear(x: number, y: number): AgentNPC[] {
+    return this.getFreeAgents().sort((a, b) => {
+      const da = Math.hypot(a.x - x, a.y - y) + Math.random() * 90
+      const db = Math.hypot(b.x - x, b.y - y) + Math.random() * 90
+      return da - db
+    })
+  }
+
   maybeRunRandomActivity() {
     const st = store.getState().studio.officeState
     if (st.low_power_mode || this.activeCount >= 2) return
@@ -210,17 +409,31 @@ export default class StudioActivities {
     this.triggerActivity(kind, false)
   }
 
+  private getCelebratingAgents(): AgentNPC[] {
+    const list: AgentNPC[] = []
+    for (const id of AGENT_ORDER) {
+      const npc = this.agentMap.get(id)
+      if (npc && npc.isAvailableForCelebration()) list.push(npc)
+    }
+    return list
+  }
+
   triggerActivity(kind: StudioActivityKind, force = false): boolean {
     const st = store.getState().studio.officeState
     if (st.low_power_mode && !force) return false
+    if (kind === 'victory_party') {
+      const crew = this.getCelebratingAgents()
+      if (crew.length === 0) return false
+      return this.runVictoryParty(crew)
+    }
     const free = this.getFreeAgents()
     if (free.length === 0) return false
 
     switch (kind) {
       case 'snooker':
-        return this.runSnooker(free)
+        return this.runSnooker(this.getFreeAgentsNear(1568, 810))
       case 'badminton':
-        return this.runBadminton(free)
+        return this.runBadminton(this.getFreeAgentsNear(1568, 544))
       case 'coffee_break':
         return this.runCoffeeBreak(free[0])
       case 'water_plants':
@@ -230,13 +443,13 @@ export default class StudioActivities {
       case 'vending_shake':
         return this.runVendingShake(free[0])
       case 'taste_test':
-        return this.runTasteTest(free)
+        return this.runTasteTest(this.getFreeAgentsNear(1472, 290))
       case 'wok_flip':
-        return this.runWokFlip(free[0])
+        return this.runWokFlip(this.getFreeAgentsNear(1517, 232)[0])
       case 'spicy_ramen':
-        return this.runSpicyRamen(free)
+        return this.runSpicyRamen(this.getFreeAgentsNear(1574, 232))
       case 'burnt_toast':
-        return this.runBurntToast(free[0])
+        return this.runBurntToast(this.getFreeAgentsNear(1635, 232)[0])
       case 'whiteboard_sketch':
         return this.runWhiteboardSketch(free[0])
       case 'chair_spin':
@@ -280,72 +493,161 @@ export default class StudioActivities {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
     const finish = this.registerSession('snooker', [p1, p2], props, timers)
+    const fullFinish = () => {
+      finish()
+      this.resetSnookerRack()
+    }
 
     let arrived = 0
     const onBoth = () => {
       arrived++
       if (arrived < 2) return
-      p1.updateDialogBubble('Watch this corner-pocket bank shot!', 2400)
+      this.resetSnookerRack()
+      p1.updateDialogBubble('Watch this break shot!', 2200)
 
-      // 4 crisp colored billiard balls rolling on felt (1516..1620, 816..876)
-      const ballSpecs = [
-        { x: 1540, y: 846, c: 0xffffff },
-        { x: 1584, y: 838, c: 0xef4444 },
-        { x: 1592, y: 854, c: 0xfacc15 },
-        { x: 1602, y: 846, c: 0x3b82f6 },
-      ]
-      const balls = ballSpecs.map((b) => {
-        const dot = this.scene.add.circle(b.x, b.y, 3.2, b.c).setDepth(890)
-        props.push(dot)
-        return dot
-      })
-
-      // Animated cue stick thrust + scatter
-      const cue = this.scene.add.rectangle(1502, 846, 26, 2.5, 0xe2b06f).setDepth(891)
+      // Cue ball (0), Apex red (1), Yellow (2), Blue (3), Green (4), Black (5), Rose (6)
+      const balls = this.snookerBalls
+      const cue = this.scene.add.rectangle(1504, 810, 28, 2.5, 0xe2b06f).setDepth(888)
       props.push(cue)
+
+      // Player 1 cue backswing + break strike into cue ball at (1538, 810)
       this.scene.tweens.add({
         targets: cue,
-        x: 1516,
-        duration: 180,
-        yoyo: true,
-        repeat: 1,
+        x: 1492,
+        duration: 160,
+        ease: 'Quad.easeOut',
         onComplete: () => {
           this.scene.tweens.add({
-            targets: balls[0],
-            x: 1582,
-            y: 842,
-            duration: 320,
-            ease: 'Cubic.easeOut',
+            targets: cue,
+            x: 1520,
+            duration: 110,
+            ease: 'Cubic.easeIn',
             onComplete: () => {
-              balls.slice(1).forEach((ball, idx) => {
-                this.scene.tweens.add({
-                  targets: ball,
-                  x: 1606 - idx * 8,
-                  y: idx === 0 ? 816 : idx === 1 ? 874 : 848,
-                  alpha: idx === 0 ? 0 : 1,
-                  duration: 460,
-                  ease: 'Cubic.easeOut',
-                })
+              cue.setAlpha(0)
+              // Cue ball zips into triangle rack
+              this.scene.tweens.add({
+                targets: balls[0],
+                x: 1574,
+                y: 810,
+                duration: 240,
+                ease: 'Quad.easeIn',
+                onComplete: () => {
+                  ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1576, 804, 'sparkle')
+                  // Cue ball deflects back slightly inside felt
+                  this.scene.tweens.add({
+                    targets: balls[0],
+                    x: 1554,
+                    y: 822,
+                    duration: 380,
+                    ease: 'Cubic.easeOut',
+                  })
+                  // Scatter pack strictly within felt (1520..1616, 784..836) + pocket sinks!
+                  const targets = [
+                    { idx: 1, x: 1614, y: 786, sink: true },   // Top-right corner pocket!
+                    { idx: 2, x: 1598, y: 790, sink: false },
+                    { idx: 3, x: 1614, y: 834, sink: true },   // Bottom-right corner pocket!
+                    { idx: 4, x: 1604, y: 806, sink: false },
+                    { idx: 5, x: 1588, y: 812, sink: false },  // 8-ball stays live on felt
+                    { idx: 6, x: 1566, y: 829, sink: false },
+                  ]
+                  targets.forEach((t, n) => {
+                    const ball = balls[t.idx]
+                    if (!ball) return
+                    this.scene.tweens.add({
+                      targets: ball,
+                      x: t.x,
+                      y: t.y,
+                      alpha: t.sink ? 0 : 1,
+                      scale: t.sink ? 0.55 : 1,
+                      duration: 360 + n * 45,
+                      ease: 'Cubic.easeOut',
+                      onComplete: () => {
+                        if (t.sink) {
+                          ;(this.scene as any).atmosphere?.spawnFloatingSymbol(t.x, t.y - 6, 'sparkle')
+                        }
+                      },
+                    })
+                  })
+                },
               })
-              ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1608, 814, 'sparkle')
             },
           })
         },
       })
 
+      // Player 2 follow-up bank shot to sink the Black 8-ball into top-left pocket!
       timers.push(
-        this.scene.time.delayedCall(1800, () => {
-          p2.playQuickHop()
-          p2.updateDialogBubble('Clean sink! Rematch?', 2400)
+        this.scene.time.delayedCall(1850, () => {
+          cue.setPosition(1624, 812).setAlpha(1)
+          this.scene.tweens.add({
+            targets: cue,
+            x: 1636,
+            duration: 160,
+            ease: 'Quad.easeOut',
+            onComplete: () => {
+              this.scene.tweens.add({
+                targets: cue,
+                x: 1606,
+                duration: 110,
+                ease: 'Cubic.easeIn',
+                onComplete: () => {
+                  cue.setAlpha(0)
+                  this.scene.tweens.add({
+                    targets: balls[5],
+                    x: 1521,
+                    y: 787,
+                    alpha: 0,
+                    scale: 0.5,
+                    duration: 460,
+                    ease: 'Cubic.easeOut',
+                    onComplete: () => {
+                      ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1522, 782, 'sparkle')
+                      p2.playQuickHop()
+                      p2.updateDialogBubble('Clean corner-pocket sink! Rematch?', 2400)
+                    },
+                  })
+                },
+              })
+            },
+          })
         })
       )
-      timers.push(this.scene.time.delayedCall(4500, finish))
+      timers.push(this.scene.time.delayedCall(4700, fullFinish))
     }
 
-    p1.walkTo('rec', 1482, 846, `${p1.playerTexture}_idle_right`, onBoth)
-    p2.walkTo('rec', 1650, 846, `${p2.playerTexture}_idle_left`, onBoth)
-    timers.push(this.scene.time.delayedCall(16000, finish))
+    p1.walkTo('rec', 1484, 814, `${p1.playerTexture}_idle_right`, onBoth, 185)
+    p2.walkTo('rec', 1652, 814, `${p2.playerTexture}_idle_left`, onBoth, 185)
+    timers.push(this.scene.time.delayedCall(22000, fullFinish))
     return true
+  }
+
+  private createBadmintonRacket(
+    x: number,
+    y: number,
+    facingRight: boolean,
+    rimColor: number
+  ): Phaser.GameObjects.Container {
+    const dir = facingRight ? 1 : -1
+    const container = this.scene.add.container(x, y).setDepth(642)
+    const rg = this.scene.add.graphics()
+    // Rubber grip at hand pivot (0, 0)
+    rg.fillStyle(0x1f2937, 1)
+    rg.fillRect(-1.5, -2, 3, 7)
+    // Metallic shaft angled toward court
+    rg.lineStyle(1.6, 0xe5e7eb, 1)
+    rg.lineBetween(0, -1, dir * 10, -15)
+    // Oval racket rim
+    rg.lineStyle(1.8, rimColor, 1)
+    rg.strokeEllipse(dir * 13, -20, 10, 13)
+    // Fine white string mesh
+    rg.lineStyle(0.7, 0xf8fafc, 0.72)
+    rg.lineBetween(dir * 9, -20, dir * 17, -20)
+    rg.lineBetween(dir * 10, -23, dir * 16, -23)
+    rg.lineBetween(dir * 10, -17, dir * 16, -17)
+    rg.lineBetween(dir * 13, -26, dir * 13, -14)
+    container.add(rg)
+    container.setAngle(facingRight ? -16 : 16)
+    return container
   }
 
   private runBadminton(free: AgentNPC[]): boolean {
@@ -359,15 +661,64 @@ export default class StudioActivities {
     const onBoth = () => {
       arrived++
       if (arrived < 2) return
-      p1.updateDialogBubble('Ready? Overhead smash incoming!', 2200)
+      p1.updateDialogBubble('Ready? Smash rally!', 2200)
       this.cat?.walkToPoint(1568, 622, 92)
 
-      const birdie = this.scene.add.circle(1494, 536, 3.5, 0xffffff).setDepth(640)
-      const tail = this.scene.add.circle(1490, 534, 2, 0xfacc15).setDepth(639)
-      props.push(birdie, tail)
+      // Rackets held in hand by both players + feathered shuttlecock
+      const racket1 = this.createBadmintonRacket(p1.x + 7, p1.y - 4, true, 0xf59e0b)
+      const racket2 = this.createBadmintonRacket(p2.x - 7, p2.y - 4, false, 0x38bdf8)
+      const shuttle = this.scene.add.container(1506, 526).setDepth(645)
+      const cork = this.scene.add.circle(0, 0, 2.6, 0xf8fafc)
+      const feather = this.scene.add.triangle(-4, 0, -6, -3, -6, 3, 0, 0, 0xfef08a, 0.92)
+      shuttle.add([feather, cork])
+      props.push(racket1, racket2, shuttle)
+
+      const animateRacketSwing = (racket: Phaser.GameObjects.Container, fromLeft: boolean) => {
+        const backAngle = fromLeft ? -56 : 56
+        const whipAngle = fromLeft ? 54 : -54
+        const restAngle = fromLeft ? -16 : 16
+        this.scene.tweens.add({
+          targets: racket,
+          angle: backAngle,
+          duration: 85,
+          ease: 'Sine.easeOut',
+          onComplete: () => {
+            // Brief bright swing motion arc swoop
+            const swoop = this.scene.add.graphics().setDepth(643)
+            swoop.lineStyle(2, 0xfef9c3, 0.85)
+            if (fromLeft) {
+              swoop.arc(racket.x + 8, racket.y - 12, 16, Phaser.Math.DegToRad(-115), Phaser.Math.DegToRad(-15), false)
+            } else {
+              swoop.arc(racket.x - 8, racket.y - 12, 16, Phaser.Math.DegToRad(195), Phaser.Math.DegToRad(295), false)
+            }
+            swoop.strokePath()
+            this.scene.tweens.add({
+              targets: swoop,
+              alpha: 0,
+              duration: 180,
+              onComplete: () => swoop.destroy(),
+            })
+
+            this.scene.tweens.add({
+              targets: racket,
+              angle: whipAngle,
+              duration: 115,
+              ease: 'Back.easeOut',
+              onComplete: () => {
+                this.scene.tweens.add({
+                  targets: racket,
+                  angle: restAngle,
+                  duration: 180,
+                  ease: 'Sine.easeInOut',
+                })
+              },
+            })
+          },
+        })
+      }
 
       let rally = 0
-      const maxRallies = 6
+      const maxRallies = 8
       const nextShot = () => {
         if (rally >= maxRallies) {
           p2.playQuickHop()
@@ -378,11 +729,14 @@ export default class StudioActivities {
         }
         const fromLeft = rally % 2 === 0
         const hitter = fromLeft ? p1 : p2
+        const hitterRacket = fromLeft ? racket1 : racket2
         hitter.playQuickHop()
-        const sx = fromLeft ? 1492 : 1644
-        const ex = fromLeft ? 1644 : 1492
-        const sy = 532 + (rally % 2 === 0 ? -8 : 10)
-        const ey = 532 + (rally % 2 === 0 ? 10 : -6)
+        animateRacketSwing(hitterRacket, fromLeft)
+
+        const sx = fromLeft ? 1506 : 1630
+        const ex = fromLeft ? 1630 : 1506
+        const sy = 524 + (rally % 2 === 0 ? -8 : 10)
+        const ey = 524 + (rally % 2 === 0 ? 10 : -6)
 
         this.scene.tweens.add({
           targets: { t: 0 },
@@ -393,8 +747,8 @@ export default class StudioActivities {
             const p = tw.getValue()
             const nx = Phaser.Math.Linear(sx, ex, p)
             const ny = Phaser.Math.Linear(sy, ey, p) - Math.sin(p * Math.PI) * 58
-            birdie.setPosition(nx, ny)
-            tail.setPosition(nx + (fromLeft ? -4 : 4), ny - 2)
+            shuttle.setPosition(nx, ny)
+            shuttle.setScale(fromLeft ? 1 : -1, 1)
           },
           onComplete: () => {
             rally++
@@ -406,9 +760,9 @@ export default class StudioActivities {
       nextShot()
     }
 
-    p1.walkTo('rec', 1488, 544, `${p1.playerTexture}_idle_right`, onBoth)
-    p2.walkTo('rec', 1648, 544, `${p2.playerTexture}_idle_left`, onBoth)
-    timers.push(this.scene.time.delayedCall(16000, finish))
+    p1.walkTo('rec', 1488, 544, `${p1.playerTexture}_idle_right`, onBoth, 185)
+    p2.walkTo('rec', 1648, 544, `${p2.playerTexture}_idle_left`, onBoth, 185)
+    timers.push(this.scene.time.delayedCall(22000, finish))
     return true
   }
 
@@ -786,6 +1140,148 @@ export default class StudioActivities {
       timers.push(this.scene.time.delayedCall(2400, finish))
     })
     timers.push(this.scene.time.delayedCall(14000, finish))
+    return true
+  }
+
+  private createChampagneFlute(x: number, y: number): Phaser.GameObjects.Container {
+    const c = this.scene.add.container(x, y).setDepth(640)
+    const g = this.scene.add.graphics()
+    g.fillStyle(0xfef3c7, 0.95)
+    g.fillRect(-2, -10, 4, 6) // flute bowl
+    g.fillStyle(0xf59e0b, 0.92)
+    g.fillRect(-1.5, -8, 3, 4) // golden bubbly
+    g.lineStyle(1, 0xe2e8f0, 0.9)
+    g.lineBetween(0, -4, 0, 1) // stem
+    g.lineBetween(-2.5, 1, 2.5, 1) // base
+    c.add(g)
+    return c
+  }
+
+  private runVictoryParty(crew: AgentNPC[]): boolean {
+    if (crew.length === 0) return false
+    const props: Phaser.GameObjects.GameObject[] = []
+    const timers: Phaser.Time.TimerEvent[] = []
+    const finish = this.registerSession('victory_party', crew, props, timers)
+    const endParty = () => {
+      this.cat?.stopDanceParty()
+      finish()
+    }
+
+    // Mochi bounds to the Atrium dance circle right away
+    this.cat?.startDanceParty(826, 526, 7600)
+
+    const partySpots = [
+      { x: 756, y: 500, pose: 'right' },
+      { x: 896, y: 500, pose: 'left' },
+      { x: 784, y: 562, pose: 'up' },
+      { x: 868, y: 562, pose: 'up' },
+      { x: 826, y: 468, pose: 'down' },
+    ]
+
+    let started = false
+    let arrived = 0
+    const beginCelebration = () => {
+      if (started) return
+      started = true
+      const atm = (this.scene as any).atmosphere
+
+      // Wave 1 Confetti Cannons from left & right + Champagne cork pops!
+      atm?.spawnConfettiCannon(752, 520, 44)
+      atm?.spawnConfettiCannon(900, 520, 44)
+      atm?.spawnChampagnePop(774, 496)
+      atm?.spawnChampagnePop(878, 496)
+      this.cat?.startDanceParty(826, 526, 6800)
+
+      // Pixel-art champagne bottles held by lead teammates
+      crew.slice(0, 2).forEach((lead, idx) => {
+        const bx = idx === 0 ? lead.x + 8 : lead.x - 8
+        const by = lead.y - 6
+        const bottle = this.scene.add.container(bx, by).setDepth(642)
+        const bg = this.scene.add.graphics()
+        bg.fillStyle(0x166534, 1)
+        bg.fillRoundedRect(-2.5, -5, 5, 10, 1.5)
+        bg.fillStyle(0xfbbf24, 1)
+        bg.fillRect(-1.2, -9, 2.4, 4) // gold foil neck
+        bg.fillStyle(0xfef3c7, 1)
+        bg.fillRect(-1.5, -2, 3, 4) // cream label
+        bottle.add(bg)
+        props.push(bottle)
+        this.scene.tweens.add({
+          targets: bottle,
+          angle: idx === 0 ? 18 : -18,
+          y: by - 4,
+          duration: 240,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Sine.easeInOut',
+        })
+      })
+
+      // Champagne flutes & cheers toast for every participant!
+      const toastLines = [
+        'Pop the champagne! Reel shipped! 🥂',
+        'QA PASSED — cheers studio crew!',
+        'Look at Mochi go! 💃',
+        '10/10 sizzle, time to celebrate!',
+        'Another viral recipe in the bag!',
+      ]
+      crew.forEach((ag, idx) => {
+        const flute = this.createChampagneFlute(ag.x + (idx % 2 === 0 ? 9 : -9), ag.y - 4)
+        props.push(flute)
+        this.scene.tweens.add({
+          targets: flute,
+          y: flute.y - 8,
+          angle: idx % 2 === 0 ? 16 : -16,
+          delay: idx * 70,
+          duration: 260,
+          yoyo: true,
+          repeat: 4,
+          ease: 'Sine.easeInOut',
+        })
+        timers.push(
+          this.scene.time.delayedCall(idx * 260, () => {
+            ag.playQuickHop()
+            ag.updateDialogBubble(toastLines[idx % toastLines.length], 2800)
+            atm?.spawnFloatingSymbol(ag.x, ag.y - 26, idx % 2 === 0 ? 'toast' : 'sparkle')
+          })
+        )
+      })
+
+      // Wave 2 Confetti Cannon & extra hops!
+      timers.push(
+        this.scene.time.delayedCall(1900, () => {
+          atm?.spawnConfettiCannon(826, 512, 48)
+          atm?.spawnChampagnePop(826, 488)
+          crew.forEach((ag, idx) => {
+            if (idx % 2 === 1) ag.playQuickHop()
+            atm?.spawnFloatingSymbol(ag.x, ag.y - 24, 'toast')
+          })
+        })
+      )
+
+      timers.push(this.scene.time.delayedCall(6200, endParty))
+    }
+
+    crew.forEach((ag, idx) => {
+      const spot = partySpots[idx % partySpots.length]
+      ag.walkTo(
+        'atrium',
+        spot.x,
+        spot.y,
+        `${ag.playerTexture}_idle_${spot.pose}`,
+        () => {
+          arrived++
+          if (arrived >= Math.min(2, crew.length)) {
+            beginCelebration()
+          }
+        },
+        185
+      )
+    })
+
+    // Safety fallback so celebration starts even if one teammate had a longer walk
+    timers.push(this.scene.time.delayedCall(3400, beginCelebration))
+    timers.push(this.scene.time.delayedCall(16000, endParty))
     return true
   }
 }

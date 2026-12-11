@@ -53,29 +53,45 @@ const OverlayLayer = styled.div`
 `
 
 const RoomPlaque = styled.div<{ $compact: boolean }>`
+  position: relative;
   position: absolute;
   top: 0;
   left: 0;
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
-  padding: ${(p) => (p.$compact ? '3px 8px' : '4px 11px')};
-  border-radius: 7px;
-  background: rgba(23, 19, 16, 0.9);
-  border: 1px solid rgba(235, 202, 152, 0.34);
-  box-shadow: 0 4px 12px rgba(8, 6, 4, 0.42);
-  color: #f7f1e5;
+  padding: ${(p) => (p.$compact ? '3px 10px' : '4px 13px')};
+  border-radius: 4px;
+  background: linear-gradient(180deg, #3e2d22 0%, #261b14 100%);
+  border: 1.5px solid #c99755;
+  box-shadow: inset 0 1px 0 rgba(255, 228, 179, 0.2),
+    0 3px 0 rgba(16, 11, 8, 0.7),
+    0 6px 12px rgba(8, 6, 4, 0.4);
+  color: #f8efe0;
   font-family: var(--font-display);
-  font-size: ${(p) => (p.$compact ? '10.5px' : '12px')};
+  font-size: ${(p) => (p.$compact ? '10.5px' : '11.5px')};
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+
+  &::before,
+  &::after {
+    content: '';
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #e0b068;
+    box-shadow: inset 0 -1px 0 rgba(80, 48, 16, 0.8);
+    flex-shrink: 0;
+  }
 
   .dept {
     font-family: var(--font-sans);
-    font-size: ${(p) => (p.$compact ? '9.5px' : '10.5px')};
-    color: #f5ba68;
-    font-weight: 600;
+    font-size: ${(p) => (p.$compact ? '9px' : '10px')};
+    color: #f3bf72;
+    font-weight: 700;
+    padding-left: 4px;
+    border-left: 1px solid rgba(224, 176, 104, 0.35);
   }
 `
 
@@ -360,10 +376,11 @@ export default function WorldOverlay() {
   if (!frame) return null
 
   const compact = frame.zoom < 0.98
+  const wallScale = Math.min(1.26, Math.max(0.62, frame.zoom / 1.15))
 
   return (
     <OverlayLayer aria-hidden="false">
-      {/* 1. Culinary Studio Room Signage */}
+      {/* 1. Wall-Mounted Architectural Wood & Brass Room Signboards */}
       {frame.rooms.map(
         (r) =>
           r.visible && (
@@ -371,7 +388,7 @@ export default function WorldOverlay() {
               key={r.id}
               $compact={compact}
               style={{
-                transform: `translate3d(${Math.round(r.sx)}px, ${Math.round(r.sy)}px, 0) translate(-50%, -50%)`,
+                transform: `translate3d(${Math.round(r.sx)}px, ${Math.round(r.sy)}px, 0) translate(-50%, -50%) scale(${wallScale.toFixed(3)})`,
               }}
             >
               <span>{r.label}</span>

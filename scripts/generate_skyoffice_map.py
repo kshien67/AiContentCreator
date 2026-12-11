@@ -451,7 +451,7 @@ def main() -> None:
     # =========================================================================
     # ROOM 4: CHLOE — DESIGN STUDIO (Bottom-Left, x = 3..14, y = 23..31)
     # =========================================================================
-    add_obj("Whiteboard", 4685, 4, 23, w=64, h=64, name="design_intake")
+    add_obj("Whiteboard", 4685, 3, 23, w=64, h=64, name="design_intake")
     # Warhol 4-Color Pop-Art Painting mounted cleanly on Design Studio wall!
     add_obj("Objects", 2776, 11, 22)
     add_obj("Objects", 2777, 12, 22)
@@ -506,14 +506,14 @@ def main() -> None:
     add_obj("Chair", 2564, 31, 28, w=32, h=64, props={"direction": "right"})
     add_obj("Chair", 2563, 39, 28, w=32, h=64, props={"direction": "left"})
     stamp_potted_plant(41, 29)
-    stamp_storage_rack(39, 23)
+    stamp_storage_rack(41, 23)
 
     # =========================================================================
     # ROOM 8: SNOOKER & HOOPS LOUNGE (Bottom-East, x = 44..55, y = 23..31)
     # =========================================================================
     pool_tiles = [
         (5092, 0, 0), (5093, 1, 0), (5094, 2, 0), (5095, 3, 0),
-        (5108, 0, 1), (5109, 1, 1), (5110, 2, 1), (5111, 3, 1), (5105, 1, 1),
+        (5108, 0, 1), (5109, 1, 1), (5110, 2, 1), (5111, 3, 1),
         (5124, 0, 2), (5125, 1, 2), (5126, 2, 2), (5127, 3, 2),
     ]
     for gid, dx, dy in pool_tiles:

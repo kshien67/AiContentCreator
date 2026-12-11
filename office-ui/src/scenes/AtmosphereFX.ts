@@ -197,9 +197,11 @@ export default class AtmosphereFX {
       this.windowBounces.push(bounce)
     }
 
-    // 2. Cozy twilight overlay for Late-Night Edit Suite mode
+    // 2. Cozy twilight overlay (screen-space fill so software WebGL stays fast at any zoom)
+    const cam = this.scene.cameras.main
     this.nightShade = this.scene.add
-      .rectangle(29.5 * 32, 17 * 32, 56 * 32, 32 * 32, 0x172042, 1)
+      .rectangle(cam.width * 0.5, cam.height * 0.5, cam.width, cam.height, 0x172042, 1)
+      .setScrollFactor(0)
       .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setAlpha(0)
       .setDepth(4220)
@@ -230,7 +232,6 @@ export default class AtmosphereFX {
     }
 
     // 4. Screen-space subtle framing vignette
-    const cam = this.scene.cameras.main
     this.vignette = this.scene.add
       .image(cam.width * 0.5, cam.height * 0.5, 'fx_vignette')
       .setScrollFactor(0)
@@ -242,6 +243,10 @@ export default class AtmosphereFX {
       if (this.vignette && this.vignette.active) {
         this.vignette.setPosition(gameSize.width * 0.5, gameSize.height * 0.5)
         this.vignette.setDisplaySize(gameSize.width, gameSize.height)
+      }
+      if (this.nightShade && this.nightShade.active) {
+        this.nightShade.setPosition(gameSize.width * 0.5, gameSize.height * 0.5)
+        this.nightShade.setSize(gameSize.width, gameSize.height)
       }
     })
   }
@@ -307,13 +312,15 @@ export default class AtmosphereFX {
       })
     }
 
-    // Coffee & atrium steam wisps aligned to updated VendingMachine & Parquet Coffee Table
+    // Coffee, atrium & Test Kitchen steam wisps
     const steamOrigins: Array<[number, number]> = [
       [176, 456],
       [182, 458],
       [814, 514],
       [824, 516],
       [1008, 482],
+      [1522, 152],
+      [1574, 154],
     ]
     steamOrigins.forEach(([ox, oy], idx) => {
       const sp = this.scene.add
@@ -561,11 +568,11 @@ export default class AtmosphereFX {
     })
   }
 
-  /** Lightweight crisp floating reaction particle for Mochi, Pantry & Rec activities */
+  /** Lightweight crisp floating reaction particle for Mochi, Pantry, Celebration & Rec activities */
   spawnFloatingSymbol(
     x: number,
     y: number,
-    kind: 'heart' | 'zzz' | 'lightbulb' | 'sparkle' | 'flame' | 'smoke' | 'droplet'
+    kind: 'heart' | 'zzz' | 'lightbulb' | 'sparkle' | 'flame' | 'smoke' | 'droplet' | 'note' | 'toast'
   ) {
     if (this.lowPower || this.reducedMotion) return
     const cfg: Record<typeof kind, { txt: string; col: string }> = {
@@ -576,6 +583,8 @@ export default class AtmosphereFX {
       flame: { txt: '🔥', col: '#fb923c' },
       smoke: { txt: '☁', col: '#9ca3af' },
       droplet: { txt: '💧', col: '#60a5fa' },
+      note: { txt: '♪', col: '#fde047' },
+      toast: { txt: '🥂', col: '#fde68a' },
     }
     const spec = cfg[kind]
     const label = this.scene.add
@@ -617,6 +626,92 @@ export default class AtmosphereFX {
       ease: 'Cubic.easeOut',
       onComplete: () => puff.destroy(),
     })
+  }
+
+  /** Confetti cannon blast with ballistic gravity, air flutter, and tumbling strips */
+  spawnConfettiCannon(originX: number, originY: number, count = 42) {
+    if (this.reducedMotion) {
+      for (let i = 0; i < 6; i++) {
+        this.spawnFloatingSymbol(originX + (i - 2.5) * 18, originY - 12, 'sparkle')
+      }
+      return
+    }
+    const colors = [0xf59e0b, 0xef4444, 0x38bdf8, 0x34d399, 0xf472b6, 0xa78bfa, 0xfde047]
+    for (let i = 0; i < count; i++) {
+      const col = colors[i % colors.length]
+      const pw = i % 3 === 0 ? 4 : 6
+      const ph = i % 2 === 0 ? 3 : 4
+      const piece = this.scene.add
+        .rectangle(originX + Phaser.Math.Between(-8, 8), originY, pw, ph, col, 1)
+        .setDepth(4290)
+      const angleRad = Phaser.Math.FloatBetween(-Math.PI * 0.85, -Math.PI * 0.15)
+      const speed = Phaser.Math.FloatBetween(115, 225)
+      const vx = Math.cos(angleRad) * speed
+      const vy = Math.sin(angleRad) * speed
+      const gravity = Phaser.Math.FloatBetween(185, 240)
+      const flutterFreq = Phaser.Math.FloatBetween(8, 15)
+      const flutterAmp = Phaser.Math.FloatBetween(6, 14)
+      const spinSpeed = Phaser.Math.FloatBetween(-520, 520)
+      const dur = Phaser.Math.Between(1550, 2350)
+
+      this.scene.tweens.add({
+        targets: { t: 0 },
+        t: dur / 1000,
+        duration: dur,
+        ease: 'Linear',
+        onUpdate: (tw) => {
+          const sec = tw.getValue()
+          const px = originX + vx * sec + Math.sin(sec * flutterFreq + i) * flutterAmp
+          const py = originY + vy * sec + 0.5 * gravity * sec * sec
+          piece.setPosition(px, py)
+          piece.setAngle(spinSpeed * sec)
+          piece.setScale(Math.max(0.25, Math.abs(Math.cos(sec * 7 + i))), 1)
+          const fade = sec > (dur / 1000) * 0.72 ? 1 - (sec - (dur / 1000) * 0.72) / ((dur / 1000) * 0.28) : 1
+          piece.setAlpha(Phaser.Math.Clamp(fade, 0, 1))
+        },
+        onComplete: () => piece.destroy(),
+      })
+    }
+  }
+
+  /** Popping champagne cork arc + sparkling golden foam spray */
+  spawnChampagnePop(x: number, y: number) {
+    if (this.reducedMotion) return
+    const cork = this.scene.add.rectangle(x, y - 6, 3.5, 5, 0xd4a373, 1).setDepth(4292)
+    const dir = Math.random() < 0.5 ? -1 : 1
+    this.scene.tweens.add({
+      targets: { t: 0 },
+      t: 1,
+      duration: 720,
+      ease: 'Linear',
+      onUpdate: (tw) => {
+        const p = tw.getValue()
+        cork.setPosition(x + dir * p * 26, y - 6 - Math.sin(p * Math.PI) * 58 + p * 18)
+        cork.setAngle(p * dir * 480)
+        cork.setAlpha(p > 0.75 ? 1 - (p - 0.75) * 4 : 1)
+      },
+      onComplete: () => cork.destroy(),
+    })
+
+    for (let i = 0; i < 11; i++) {
+      const bubbleCol = i % 2 === 0 ? 0xfef3c7 : 0xfde68a
+      const foam = this.scene.add.circle(x, y - 8, 2.1, bubbleCol, 0.95).setDepth(4291)
+      const spreadX = Phaser.Math.FloatBetween(-26, 26)
+      const peakY = Phaser.Math.FloatBetween(26, 48)
+      this.scene.tweens.add({
+        targets: { t: 0 },
+        t: 1,
+        delay: i * 18,
+        duration: 560,
+        ease: 'Cubic.easeOut',
+        onUpdate: (tw) => {
+          const p = tw.getValue()
+          foam.setPosition(x + spreadX * p, y - 8 - Math.sin(p * Math.PI * 0.85) * peakY + p * 12)
+          foam.setAlpha(1 - p)
+        },
+        onComplete: () => foam.destroy(),
+      })
+    }
   }
 
   /** Floating golden celebration toast above an agent (rendered razor-sharp via HTML WorldOverlay!) */

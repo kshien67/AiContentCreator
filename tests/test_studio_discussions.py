@@ -49,3 +49,24 @@ def test_huddle_persists_idea_playbook_and_skills(fresh_state, fresh_intake):
     after_skills = data["skills"]
     assert after_skills["agents"]["elena"]["xp"] > elena_xp_before
     assert len(after_skills["recent_discussions"]) >= 1
+
+
+def test_huddle_never_pulls_working_agents(fresh_state, fresh_intake):
+    from agents import state_manager
+    from core.schemas import AgentStatus
+
+    state_manager.set_agent_status("marcus", AgentStatus.WORKING, "Cutting 0.5s hook", 45)
+    state_manager.set_agent_status("devon", AgentStatus.WORKING, "Encoding reel", 65)
+
+    r = client.post("/api/huddle", json={})
+    assert r.status_code == 200
+    huddle = r.json()["huddle"]
+    assert "marcus" not in huddle["participants"]
+    assert "devon" not in huddle["participants"]
+    assert all(t["speaker"] in huddle["participants"] for t in huddle["turns"])
+
+    # Calling with ONLY busy agents explicitly requested cannot start a huddle if <2 idle
+    state_manager.set_agent_status("elena", AgentStatus.WORKING, "Scanning watchlist", 20)
+    state_manager.set_agent_status("chloe", AgentStatus.WORKING, "Picking cover", 50)
+    r_busy = client.post("/api/huddle", json={})
+    assert r_busy.status_code == 400

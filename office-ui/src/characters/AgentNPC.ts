@@ -108,6 +108,10 @@ export default class AgentNPC extends Player {
     return !this.inHuddle && !this.busyActivity && this.currentStatus === 'IDLE'
   }
 
+  isAvailableForCelebration(): boolean {
+    return !this.inHuddle && (this.currentStatus === 'IDLE' || this.currentStatus === 'DONE')
+  }
+
   getOccupiedPoint(): { x: number; y: number } {
     if (this.goalPoint) return { x: this.goalPoint.x, y: this.goalPoint.y }
     return { x: this.x, y: this.y }
@@ -162,6 +166,7 @@ export default class AgentNPC extends Player {
     location: 'coffee_atrium' | 'boardroom',
     spot: { x: number; y: number; facing: 'up' | 'down' | 'left' | 'right' }
   ) {
+    if (this.currentStatus !== 'IDLE') return
     this.interruptActivity()
     this.inHuddle = true
     const zone = location === 'boardroom' ? 'boardroom' : 'atrium'
@@ -284,21 +289,25 @@ export default class AgentNPC extends Player {
       this.lastTaskSummary = state.task_summary
     }
 
-    // Real studio work always overrides fun activities & huddles immediately
+    // Real studio work always overrides fun activities & huddles immediately,
+    // while DONE preserves an active victory_party celebration!
     if (status !== 'IDLE') {
-      this.interruptActivity()
-      this.inHuddle = false
-      this.speaking = false
-      if (
-        this.locationZone !== 'room' ||
-        Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 10
-      ) {
-        this.walkTo(
-          'room',
-          this.blueprint.deskSeat.x,
-          this.blueprint.deskSeat.y,
-          `${this.playerTexture}_sit_up`
-        )
+      const keepParty = status === 'DONE' && this.busyActivity === 'victory_party'
+      if (!keepParty) {
+        this.interruptActivity()
+        this.inHuddle = false
+        this.speaking = false
+        if (
+          this.locationZone !== 'room' ||
+          Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 10
+        ) {
+          this.walkTo(
+            'room',
+            this.blueprint.deskSeat.x,
+            this.blueprint.deskSeat.y,
+            `${this.playerTexture}_sit_up`
+          )
+        }
       }
     }
   }
@@ -353,7 +362,8 @@ export default class AgentNPC extends Player {
       const dx = target.x - this.x
       const dy = target.y - this.y
       const dist = Math.hypot(dx, dy)
-      const arriveRadius = this.waypoints.length === 1 ? 7 : 10
+      const stepPx = speed * (Math.min(dt, 60) / 1000)
+      const arriveRadius = Math.max(this.waypoints.length === 1 ? 8 : 11, stepPx + 2)
 
       if (dist <= arriveRadius) {
         this.waypoints.shift()

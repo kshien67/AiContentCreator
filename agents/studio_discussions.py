@@ -364,7 +364,7 @@ Provide 4 conversational turns and 2 skill_gains."""
         turns = [
             {"speaker": t["speaker"].lower(), "text": str(t["text"])[:140]}
             for t in data.get("turns", [])
-            if t.get("speaker", "").lower() in AGENT_IDS and t.get("text")
+            if t.get("speaker", "").lower() in participants and t.get("text")
         ]
         if len(turns) < 2:
             return None
@@ -375,11 +375,14 @@ Provide 4 conversational turns and 2 skill_gains."""
         skill_gains = []
         for sg in data.get("skill_gains", [])[:3]:
             aid = str(sg.get("agent_id", "")).lower()
-            if aid in AGENT_IDS and sg.get("skill_name"):
+            if aid in participants and sg.get("skill_name"):
+                learned_from = str(sg.get("learned_from", participants[0])).lower()
+                if learned_from not in participants:
+                    learned_from = participants[0]
                 skill_gains.append({
                     "agent_id": aid,
                     "skill_name": str(sg["skill_name"])[:48],
-                    "learned_from": str(sg.get("learned_from", participants[0])).lower(),
+                    "learned_from": learned_from,
                     "xp": int(sg.get("xp", 25)),
                 })
         return {
@@ -519,29 +522,81 @@ def _persist_huddle_outcomes(huddle: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
+def _remap_seed_to_idle(seed: dict[str, Any], idle_pool: list[str]) -> dict[str, Any]:
+    """Ensure a local seed never pulls a WORKING agent by remapping busy speakers onto idle staff."""
+    kept = [p for p in seed.get("participants", []) if p in idle_pool]
+    spare = [p for p in idle_pool if p not in kept]
+    mapping: dict[str, str] = {}
+    participants: list[str] = []
+
+    for orig in seed.get("participants", []):
+        if orig in idle_pool:
+            target = orig
+        elif spare:
+            target = spare.pop(0)
+        elif kept:
+            target = kept[0]
+        else:
+            target = idle_pool[len(participants) % len(idle_pool)]
+        mapping[orig] = target
+        if target not in participants:
+            participants.append(target)
+
+    while len(participants) < 2 and spare:
+        participants.append(spare.pop(0))
+
+    cloned = json.loads(json.dumps(seed))
+    cloned["participants"] = participants
+    cloned["turns"] = [
+        {"speaker": mapping.get(t["speaker"], participants[0]), "text": t["text"]}
+        for t in cloned.get("turns", [])
+    ]
+    for sg in cloned.get("skill_gains", []):
+        sg["agent_id"] = mapping.get(sg.get("agent_id", ""), participants[0])
+        sg["learned_from"] = mapping.get(sg.get("learned_from", ""), participants[-1])
+    return cloned
+
+
 def run_huddle(
     topic: Optional[str] = None,
     participants: Optional[list[str]] = None,
     location: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Generate and persist a multi-agent discussion huddle."""
-    valid_participants = [p.lower() for p in (participants or []) if p.lower() in AGENT_IDS]
+    """Generate and persist a multi-agent discussion huddle (never interrupting WORKING agents)."""
+    office_state = state_manager.get_state()
+    busy_ids = {
+        aid
+        for aid, ag in (office_state.get("agents") or {}).items()
+        if str(ag.get("status", "IDLE")).upper() == "WORKING"
+    }
+    idle_pool = [aid for aid in AGENT_IDS if aid not in busy_ids]
+    if len(idle_pool) < 2:
+        raise ValueError("Not enough idle agents available for a huddle right now.")
+
+    requested = [p.lower() for p in (participants or []) if p.lower() in AGENT_IDS]
+    valid_participants = [p for p in requested if p in idle_pool]
     loc = location if location in HUDDLE_LOCATIONS else None
 
     skills_doc = get_skills_doc()
     used_seeds = set(skills_doc.get("used_local_seeds", []))
 
-    # Pick participants if caller didn't specify
+    # Pick participants if caller didn't supply 2+ available teammates
     if len(valid_participants) < 2:
         if topic:
-            valid_participants = random.sample(list(AGENT_IDS), 3)
+            sample_count = min(3, len(idle_pool))
+            valid_participants = random.sample(idle_pool, sample_count)
         else:
-            # Prefer an unused curated seed for rich variety
-            unused = [s for s in LOCAL_HUDDLE_SEEDS if s["seed_id"] not in used_seeds]
-            chosen_seed = random.choice(unused or LOCAL_HUDDLE_SEEDS)
+            # Prefer unused curated seeds where everyone is currently idle/free
+            idle_set = set(idle_pool)
+            eligible = [s for s in LOCAL_HUDDLE_SEEDS if set(s["participants"]).issubset(idle_set)]
+            unused_eligible = [s for s in eligible if s["seed_id"] not in used_seeds]
+            if unused_eligible or eligible:
+                chosen_seed = random.choice(unused_eligible or eligible)
+            else:
+                unused_all = [s for s in LOCAL_HUDDLE_SEEDS if s["seed_id"] not in used_seeds]
+                chosen_seed = _remap_seed_to_idle(random.choice(unused_all or LOCAL_HUDDLE_SEEDS), idle_pool)
             valid_participants = list(chosen_seed["participants"])
             loc = loc or chosen_seed["location"]
-            # Try Gemini first when key exists; otherwise use chosen seed
             gem = _try_gemini_huddle(topic, valid_participants, loc)
             if gem:
                 return _persist_huddle_outcomes(gem)
@@ -558,8 +613,14 @@ def run_huddle(
     if topic:
         local_huddle = _build_custom_local_huddle(topic, valid_participants, loc)
     else:
-        unused = [s for s in LOCAL_HUDDLE_SEEDS if s["seed_id"] not in used_seeds]
-        chosen_seed = random.choice(unused or LOCAL_HUDDLE_SEEDS)
+        idle_set = set(idle_pool)
+        eligible = [s for s in LOCAL_HUDDLE_SEEDS if set(s["participants"]).issubset(idle_set)]
+        unused_eligible = [s for s in eligible if s["seed_id"] not in used_seeds]
+        if unused_eligible or eligible:
+            chosen_seed = random.choice(unused_eligible or eligible)
+        else:
+            unused_all = [s for s in LOCAL_HUDDLE_SEEDS if s["seed_id"] not in used_seeds]
+            chosen_seed = _remap_seed_to_idle(random.choice(unused_all or LOCAL_HUDDLE_SEEDS), idle_pool)
         local_huddle = dict(chosen_seed, location=loc, source="local")
 
     return _persist_huddle_outcomes(local_huddle)
