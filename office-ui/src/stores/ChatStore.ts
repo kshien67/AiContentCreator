@@ -25,12 +25,12 @@ export const chatSlice = createSlice({
           createdAt: Date.now(),
           author: 'Elena',
           content:
-            'Watchlist & hook_library.json ready. Type /idea or /creator here in Chat anytime!',
+            'Watchlist & hook_library.json ready. Type /discuss, /idea, or /creator anytime!',
         },
       },
     ] as Array<{ messageType: MessageType; chatMessage: IChatMessage }>,
     focused: false,
-    showChat: true,
+    showChat: false,
   },
   reducers: {
     pushChatMessage: (state, action: PayloadAction<IChatMessage>) => {

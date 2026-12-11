@@ -11,6 +11,13 @@ import AgentNPC from '../characters/AgentNPC'
 import PlayerSelector from '../characters/PlayerSelector'
 import AtmosphereFX from './AtmosphereFX'
 import StudioNetwork, { HUDDLE_STARTED, STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
+import {
+  OverlayActor,
+  overlayBridge,
+  OverlayComputerBadge,
+  OverlayRoomPlaque,
+  OverlayToast,
+} from '../services/OverlayBridge'
 import { BackgroundMode } from '../types/BackgroundMode'
 import { PlayerBehavior } from '../types/PlayerBehavior'
 import store from '../stores'
@@ -27,24 +34,24 @@ import {
 } from '../types/StudioTypes'
 
 const ROOM_PLAQUES = [
-  { label: 'Research Library · Elena', tx: 8.5, ty: 10.6 },
-  { label: 'Screening Room · Marcus', tx: 19.5, ty: 10.6 },
-  { label: 'Editing Bay · Devon', tx: 33.5, ty: 10.6 },
-  { label: 'Design Studio · Chloe', tx: 8.5, ty: 20.6 },
-  { label: 'Growth & Ops · Maya', tx: 21.5, ty: 20.6 },
-  { label: 'Briefing Boardroom', tx: 35.5, ty: 20.6 },
+  { id: 'elena', label: 'Research Library', department: 'Elena', tx: 8.5, ty: 10.6 },
+  { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 19.5, ty: 10.6 },
+  { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 10.6 },
+  { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 20.6 },
+  { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 20.6 },
+  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 35.5, ty: 20.6 },
 ]
 
-// Coordinated meeting spots where agents gather face-to-face during discussions!
+// Spacious meeting spots (>= 86px apart) so agents & nameplates never collide!
 const HUDDLE_SPOTS: Record<
   'coffee_atrium' | 'boardroom',
   Array<{ x: number; y: number; facing: 'up' | 'down' | 'left' | 'right' }>
 > = {
   coffee_atrium: [
-    { x: 468, y: 525, facing: 'right' },
-    { x: 540, y: 525, facing: 'left' },
-    { x: 504, y: 562, facing: 'up' },
-    { x: 504, y: 490, facing: 'down' },
+    { x: 752, y: 512, facing: 'right' }, // Parquet Lounge Left Armchair
+    { x: 912, y: 512, facing: 'left' },  // Parquet Lounge Right Armchair
+    { x: 816, y: 456, facing: 'down' },  // Parquet Lounge Sofa
+    { x: 816, y: 584, facing: 'up' },    // South Lounge Promenade
   ],
   boardroom: [
     { x: 1072, y: 812, facing: 'down' }, // Conference chair top-left
@@ -118,16 +125,16 @@ export default class Game extends Phaser.Scene {
     const initialMode = store.getState().user.backgroundMode
     this.atmosphere = new AtmosphereFX(this, initialMode)
 
-    // Spawn Producer (You) right in the sunlit Central Coffee Atrium
+    // Spawn Producer (You) in the open sunlit Central Promenade between the lounge rugs
     const userState = store.getState().user
     this.myPlayer = this.add.myPlayer(
-      720,
-      528,
+      640,
+      560,
       userState.playerTexture,
       this.network.mySessionId
     )
     this.myPlayer.setPlayerName(userState.playerName)
-    this.playerSelector = new PlayerSelector(this, 720, 528, 16, 16)
+    this.playerSelector = new PlayerSelector(this, 640, 560, 16, 16)
 
     // Interactive Chairs
     const chairs = this.physics.add.staticGroup({ classType: Chair })
@@ -183,8 +190,6 @@ export default class Game extends Phaser.Scene {
     this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
     this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
 
-    this.drawRoomPlaques()
-
     // Spawn all 5 AI Agents
     for (const id of AGENT_ORDER) {
       const npc = new AgentNPC(this, AGENT_BLUEPRINTS[id])
@@ -192,12 +197,14 @@ export default class Game extends Phaser.Scene {
       this.agentMap.set(id, npc)
     }
 
-    // Camera follow + smooth scroll-wheel zoom
-    this.cameras.main.zoom = 1.4
-    this.cameras.main.startFollow(this.myPlayer, true, 0.1, 0.1)
+    // Camera follow + crisp scroll-wheel zoom (snapped to clean 0.05 increments for sharper pixel art)
+    this.cameras.main.setRoundPixels(true)
+    this.cameras.main.zoom = 1.45
+    this.cameras.main.startFollow(this.myPlayer, true, 0.12, 0.12)
     this.input.on('wheel', (_pointer: any, _gameObjects: any, _dx: number, dy: number) => {
-      const next = Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.0011, 0.72, 2.25)
-      this.cameras.main.setZoom(next)
+      const raw = Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.001, 0.65, 2.25)
+      const snapped = Math.round(raw * 20) / 20
+      this.cameras.main.setZoom(snapped)
     })
 
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], groundLayer)
@@ -352,26 +359,121 @@ export default class Game extends Phaser.Scene {
     this.atmosphere?.setMode(mode)
   }
 
-  private drawRoomPlaques() {
-    for (const p of ROOM_PLAQUES) {
-      const wx = p.tx * 32
-      const wy = p.ty * 32
-      const txt = this.add
-        .text(wx, wy, p.label)
-        .setFontFamily('Roboto, Arial, sans-serif')
-        .setFontSize(10.5)
-        .setStyle({ fontWeight: 'bold' })
-        .setColor('#fff5e4')
-        .setOrigin(0.5)
-        .setDepth(4500)
-      const bg = this.add.graphics().setDepth(4499)
-      const w = txt.width + 16
-      const h = 17
-      bg.fillStyle(0x1b1f32, 0.88)
-      bg.fillRoundedRect(wx - w / 2, wy - h / 2, w, h, 5)
-      bg.lineStyle(1.1, 0xf5b864, 0.55)
-      bg.strokeRoundedRect(wx - w / 2, wy - h / 2, w, h, 5)
+  /** Personal-space occupancy check so roaming agents never sit or stand on top of each other */
+  isSpotOccupied(x: number, y: number, excludeAgentId: string, minDist = 72): boolean {
+    if (this.myPlayer && Math.hypot(this.myPlayer.x - x, this.myPlayer.y - y) < 56) {
+      return true
     }
+    for (const [id, npc] of this.agentMap.entries()) {
+      if (id === excludeAgentId) continue
+      const dest = npc.getOccupiedPoint()
+      if (Math.hypot(dest.x - x, dest.y - y) < minDist) return true
+      if (Math.hypot(npc.x - x, npc.y - y) < minDist * 0.75) return true
+    }
+    return false
+  }
+
+  private emitOverlayFrame() {
+    const cam = this.cameras.main
+    if (!cam) return
+    const wv = cam.worldView
+    const zoom = cam.zoom
+    const vw = cam.width
+    const vh = cam.height
+
+    const project = (wx: number, wy: number) => {
+      const sx = (wx - wv.x) * zoom
+      const sy = (wy - wv.y) * zoom
+      return {
+        sx,
+        sy,
+        visible: sx > -180 && sx < vw + 180 && sy > -140 && sy < vh + 140,
+      }
+    }
+
+    const rooms: OverlayRoomPlaque[] = ROOM_PLAQUES.map((p) => {
+      const pos = project(p.tx * 32, p.ty * 32)
+      return {
+        id: p.id,
+        label: p.label,
+        department: p.department,
+        ...pos,
+      }
+    })
+
+    const actors: OverlayActor[] = []
+    if (this.myPlayer) {
+      const pos = project(this.myPlayer.x, this.myPlayer.y - 28)
+      actors.push({
+        id: this.myPlayer.playerId,
+        name: this.myPlayer.displayName || 'Producer (You)',
+        isPlayer: true,
+        status: 'PLAYER',
+        progressPct: null,
+        speaking: false,
+        dotColor: this.myPlayer.dotColorHex,
+        borderColor: this.myPlayer.borderColorHex,
+        bubbleText: this.myPlayer.bubbleText,
+        bubbleWarm: this.myPlayer.bubbleWarm,
+        ...pos,
+      })
+    }
+
+    for (const id of AGENT_ORDER) {
+      const npc = this.agentMap.get(id)
+      if (!npc) continue
+      const pos = project(npc.x, npc.y - 28)
+      actors.push({
+        id: npc.blueprint.id,
+        name: npc.displayName || npc.blueprint.name,
+        isPlayer: false,
+        agentId: npc.blueprint.id,
+        status: npc.currentStatus,
+        progressPct: npc.progressPct,
+        speaking: npc.speaking,
+        dotColor: npc.dotColorHex,
+        borderColor: npc.borderColorHex,
+        bubbleText: npc.bubbleText,
+        bubbleWarm: npc.bubbleWarm,
+        ...pos,
+      })
+    }
+
+    const rawPrompt = overlayBridge.getPrompt()
+    let prompt = null
+    if (rawPrompt) {
+      const pPos = project(rawPrompt.wx, rawPrompt.wy)
+      if (pPos.visible) {
+        prompt = { sx: pPos.sx, sy: pPos.sy, text: rawPrompt.text }
+      }
+    }
+
+    const badges: OverlayComputerBadge[] = []
+    for (const b of overlayBridge.getComputerBadges()) {
+      const bPos = project(b.wx, b.wy)
+      if (bPos.visible) {
+        badges.push({ id: b.id, sx: bPos.sx, sy: bPos.sy, text: b.text, tone: b.tone })
+      }
+    }
+
+    const now = performance.now()
+    const toasts: OverlayToast[] = []
+    for (const rt of overlayBridge.getActiveToasts(now)) {
+      const progress = Math.min(1, Math.max(0, (now - rt.createdAt) / rt.durationMs))
+      const tPos = project(rt.wx, rt.wy - progress * 44)
+      if (tPos.visible) {
+        toasts.push({
+          id: rt.id,
+          sx: tPos.sx,
+          sy: tPos.sy,
+          text: rt.text,
+          color: rt.color,
+          progress,
+        })
+      }
+    }
+
+    overlayBridge.emitFrame({ zoom, rooms, actors, prompt, badges, toasts })
   }
 
   private applyOfficeState(doc: OfficeStateDoc) {
@@ -426,7 +528,8 @@ export default class Game extends Phaser.Scene {
     const w = this.cameras.main.width
     const h = this.cameras.main.height
     const fitZoom = Math.min(w / (46 * 32), h / (34 * 32))
-    this.cameras.main.setZoom(Phaser.Math.Clamp(fitZoom, 0.72, 1.5))
+    const snapped = Math.round(Phaser.Math.Clamp(fitZoom, 0.65, 1.5) * 20) / 20
+    this.cameras.main.setZoom(snapped)
   }
 
   private handleItemSelectorOverlap(playerSelector: any, selectionItem: any) {
@@ -482,5 +585,6 @@ export default class Game extends Phaser.Scene {
       this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
     }
     this.atmosphere?.update(t, dt)
+    this.emitOverlayFrame()
   }
 }

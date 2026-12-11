@@ -13,15 +13,18 @@ const STATUS_COLORS: Record<AgentStatusType, { dot: number; border?: number }> =
 
 const BOARDROOM_DOOR = { x: 1136, y: 688 }
 
-// Cozy roaming destinations in the Central Coffee & Break Atrium
+// 10 well-spaced roaming destinations aligned to our enriched Central Atrium
 const ATRIUM_ROAM_SPOTS: Array<{ x: number; y: number; pose: string }> = [
-  { x: 208, y: 505, pose: 'idle_up' },   // Coffee Vending Machine
-  { x: 266, y: 495, pose: 'idle_up' },   // Watercooler
-  { x: 352, y: 515, pose: 'sit_right' }, // Left Cafe Chair
-  { x: 560, y: 515, pose: 'sit_left' },  // Center Cafe Chair
-  { x: 800, y: 515, pose: 'sit_right' }, // Right Cafe Chair
-  { x: 645, y: 540, pose: 'idle_down' }, // Central Atrium Promenade
-  { x: 1136, y: 530, pose: 'idle_right' }, // Pool Table Lounge
+  { x: 184, y: 506, pose: 'idle_up' },    // Coffee Vending Machine
+  { x: 272, y: 494, pose: 'idle_up' },    // Watercooler
+  { x: 368, y: 512, pose: 'sit_right' },  // Left Carpet Chair 1
+  { x: 432, y: 512, pose: 'sit_left' },   // Left Carpet Chair 2
+  { x: 560, y: 512, pose: 'sit_left' },   // Mid-Left Carpet Chair
+  { x: 752, y: 512, pose: 'sit_right' },  // Parquet Lounge Left Armchair
+  { x: 912, y: 512, pose: 'sit_left' },   // Parquet Lounge Right Armchair
+  { x: 816, y: 456, pose: 'sit_down' },   // Parquet Lounge White Sofa
+  { x: 976, y: 484, pose: 'sit_right' },  // Side Espresso Chair
+  { x: 1120, y: 536, pose: 'idle_right' }, // Pool Table Lounge
 ]
 
 export default class AgentNPC extends Player {
@@ -29,10 +32,12 @@ export default class AgentNPC extends Player {
   private waypoints: Array<{ x: number; y: number; finalPose: string }> = []
   private locationZone: 'room' | 'atrium' | 'boardroom' = 'room'
   private inHuddle = false
-  private currentStatus: AgentStatusType = 'IDLE'
+  currentStatus: AgentStatusType = 'IDLE'
+  progressPct: number | null = null
   private lastTaskSummary = ''
   private nextRoamAt = 0
   private dustTick = 0
+  private speakingTimer?: number
 
   constructor(scene: Phaser.Scene, blueprint: AgentBlueprint) {
     const startAtLounge = blueprint.idleRoamsToLounge
@@ -71,6 +76,14 @@ export default class AgentNPC extends Player {
 
   isAvailableForHuddle(): boolean {
     return !this.inHuddle && this.currentStatus === 'IDLE'
+  }
+
+  getOccupiedPoint(): { x: number; y: number } {
+    if (this.waypoints.length > 0) {
+      const last = this.waypoints[this.waypoints.length - 1]
+      return { x: last.x, y: last.y }
+    }
+    return { x: this.x, y: this.y }
   }
 
   private routeTo(
@@ -128,11 +141,18 @@ export default class AgentNPC extends Player {
   }
 
   speakHuddleLine(text: string) {
-    this.setNameBadge(`${this.blueprint.name} 💬`, 0xffd873, 0xf5b864)
+    clearTimeout(this.speakingTimer)
+    this.speaking = true
+    this.setNameBadge(this.blueprint.name, 0xffd873, 0xf5b864)
     this.updateDialogBubble(text, 3400, true)
+    this.speakingTimer = window.setTimeout(() => {
+      this.speaking = false
+    }, 3350)
   }
 
   leaveHuddle() {
+    clearTimeout(this.speakingTimer)
+    this.speaking = false
     this.inHuddle = false
     this.setNameBadge(this.blueprint.name, STATUS_COLORS[this.currentStatus].dot)
     if (this.currentStatus === 'IDLE' && this.blueprint.idleRoamsToLounge) {
@@ -155,24 +175,13 @@ export default class AgentNPC extends Player {
     const status = state.status || 'IDLE'
     const prevStatus = this.currentStatus
     this.currentStatus = status
+    this.progressPct = state.progress_pct ?? null
     const colors = STATUS_COLORS[status] || STATUS_COLORS.IDLE
-
-    let badge = this.blueprint.name
-    if (status === 'WORKING') {
-      const pct = state.progress_pct != null ? ` ${Math.round(state.progress_pct)}%` : ''
-      badge = `${this.blueprint.name} ·${pct}`
-    } else if (status === 'DONE') {
-      badge = `${this.blueprint.name} ✓`
-    } else if (status === 'ERROR') {
-      badge = `${this.blueprint.name} !`
-    }
-    this.setNameBadge(badge, colors.dot, colors.border)
+    this.setNameBadge(this.blueprint.name, colors.dot, colors.border)
 
     if (status !== prevStatus || state.task_summary !== this.lastTaskSummary) {
       if (this.lastTaskSummary !== '' || status !== 'IDLE') {
-        const prefix =
-          status === 'ERROR' ? '⚠️ ' : status === 'DONE' ? '✅ ' : status === 'WORKING' ? '⚡ ' : ''
-        this.updateDialogBubble(`${prefix}${state.task_summary}`, status === 'ERROR' ? 9000 : 5500)
+        this.updateDialogBubble(state.task_summary, status === 'ERROR' ? 9000 : 5500)
       }
       this.lastTaskSummary = state.task_summary
     }
@@ -180,7 +189,11 @@ export default class AgentNPC extends Player {
     // If an agent receives real work, pull them out of any huddle straight to their desk!
     if (status !== 'IDLE') {
       this.inHuddle = false
-      if (this.locationZone !== 'room' || Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 8) {
+      this.speaking = false
+      if (
+        this.locationZone !== 'room' ||
+        Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 8
+      ) {
         this.routeTo(
           'room',
           this.blueprint.deskSeat.x,
@@ -211,8 +224,16 @@ export default class AgentNPC extends Player {
           `${this.playerTexture}_sit_up`
         )
       } else {
-        const spot = Phaser.Utils.Array.GetRandom(ATRIUM_ROAM_SPOTS)
-        this.routeTo('atrium', spot.x, spot.y, `${this.playerTexture}_${spot.pose}`)
+        const checker = (this.scene as any).isSpotOccupied as
+          | ((x: number, y: number, excludeId: string) => boolean)
+          | undefined
+        const freeSpots = checker
+          ? ATRIUM_ROAM_SPOTS.filter((s) => !checker.call(this.scene, s.x, s.y, this.blueprint.id))
+          : ATRIUM_ROAM_SPOTS
+        if (freeSpots.length > 0) {
+          const spot = Phaser.Utils.Array.GetRandom(freeSpots)
+          this.routeTo('atrium', spot.x, spot.y, `${this.playerTexture}_${spot.pose}`)
+        }
       }
     }
 

@@ -3,10 +3,7 @@ import styled, { keyframes } from 'styled-components'
 import Chip from '@mui/material/Chip'
 import BoltIcon from '@mui/icons-material/Bolt'
 import ForumIcon from '@mui/icons-material/Forum'
-import GroupsIcon from '@mui/icons-material/Groups'
 
-import phaserGame from './PhaserGame'
-import Game from './scenes/Game'
 import { useAppDispatch, useAppSelector } from './hooks'
 import LoginDialog from './components/LoginDialog'
 import ComputerDialog from './components/ComputerDialog'
@@ -14,6 +11,7 @@ import WhiteboardDialog from './components/WhiteboardDialog'
 import Chat from './components/Chat'
 import HelperButtonGroup from './components/HelperButtonGroup'
 import MobileVirtualJoystick from './components/MobileVirtualJoystick'
+import WorldOverlay from './components/WorldOverlay'
 import { openComputerDialog } from './stores/ComputerStore'
 import { openWhiteboardDialog } from './stores/WhiteboardStore'
 import { AGENT_BLUEPRINTS, AGENT_ORDER } from './types/StudioTypes'
@@ -21,11 +19,11 @@ import { AGENT_BLUEPRINTS, AGENT_ORDER } from './types/StudioTypes'
 const fadeSlideIn = keyframes`
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translate(-50%, -6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 `
 
@@ -43,8 +41,8 @@ const Backdrop = styled.div`
 const TopStatusStrip = styled.div`
   position: fixed;
   top: 12px;
-  left: 16px;
-  right: 16px;
+  left: 14px;
+  right: 14px;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -58,21 +56,45 @@ const PillGroup = styled.div`
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
-  background: rgba(27, 31, 48, 0.9);
-  backdrop-filter: blur(8px);
-  padding: 6px 12px;
+  background: rgba(20, 24, 38, 0.88);
+  backdrop-filter: blur(12px);
+  padding: 5px 11px;
   border-radius: 14px;
-  border: 1px solid rgba(245, 184, 100, 0.28);
-  box-shadow: 0 6px 20px rgba(10, 12, 22, 0.45);
+  border: 1px solid rgba(245, 184, 100, 0.24);
+  box-shadow: 0 8px 24px rgba(8, 10, 20, 0.42);
+`
+
+const BrandMark = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #f5b864, #42eacb);
+    box-shadow: 0 0 8px rgba(245, 184, 100, 0.65);
+  }
+
+  strong {
+    color: #fff3db;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+  }
 `
 
 const AgentChipBtn = styled.button`
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #171b2b;
-  color: #f4f5fb;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(28, 33, 52, 0.9);
+  color: #f4f6fc;
   border-radius: 999px;
   padding: 4px 10px;
   font-family: inherit;
@@ -82,45 +104,18 @@ const AgentChipBtn = styled.button`
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: border-color 0.16s ease-out, background-color 0.16s ease-out, transform 0.16s ease-out;
+  transition: border-color 0.15s ease-out, background-color 0.15s ease-out, transform 0.15s ease-out;
 
   &:hover {
     border-color: #f5b864;
-    background: #262c44;
+    background: rgba(42, 48, 74, 0.96);
     transform: translateY(-1px);
-  }
-`
-
-const HuddleActionBtn = styled.button`
-  appearance: none;
-  border: 1px solid rgba(245, 184, 100, 0.55);
-  background: linear-gradient(135deg, rgba(245, 184, 100, 0.2), rgba(66, 234, 203, 0.14));
-  color: #ffe3b5;
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  transition: border-color 0.16s ease-out, background-color 0.16s ease-out, opacity 0.16s ease-out;
-
-  &:hover:not(:disabled) {
-    border-color: #ffd599;
-    background: linear-gradient(135deg, rgba(245, 184, 100, 0.34), rgba(66, 234, 203, 0.22));
-  }
-
-  &:disabled {
-    opacity: 0.55;
-    cursor: default;
   }
 `
 
 const ActiveHuddleBanner = styled.button`
   position: fixed;
-  top: 62px;
+  top: 58px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
@@ -128,22 +123,28 @@ const ActiveHuddleBanner = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100vw - 32px);
-  padding: 7px 14px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 184, 100, 0.6);
-  background: rgba(31, 27, 42, 0.92);
-  backdrop-filter: blur(8px);
+  border: 1px solid rgba(245, 184, 100, 0.58);
+  background: rgba(26, 24, 38, 0.92);
+  backdrop-filter: blur(10px);
   color: #fff3da;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(10, 10, 20, 0.5);
-  animation: ${fadeSlideIn} 0.24s ease-out;
+  box-shadow: 0 8px 24px rgba(8, 10, 20, 0.48);
+  animation: ${fadeSlideIn} 0.22s ease-out;
 
   strong {
     color: #f5b864;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &:hover {
@@ -166,22 +167,22 @@ function App() {
   const officeState = useAppSelector((state) => state.studio.officeState)
   const skillsDoc = useAppSelector((state) => state.studio.skillsDoc)
   const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
-  const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
   const wsConnection = useAppSelector((state) => state.studio.wsConnection)
 
-  const handleQuickHuddle = () => {
-    const game = phaserGame.scene.keys.game as Game
-    game?.network?.triggerHuddle()
-  }
+  const modalOpen = avatarDialogOpen || computerDialogOpen || whiteboardDialogOpen
 
   return (
     <Backdrop>
-      {/* Compact SkyOffice Top Studio Roster & Status Strip */}
+      {/* Razor-Sharp HTML World Overlay (Room Plaques, Nameplates, Speech Bubbles & XP Toasts) */}
+      {!modalOpen && <WorldOverlay />}
+
+      {/* Sleek Top Studio Roster & Status Bar */}
       <TopStatusStrip>
         <PillGroup>
-          <strong style={{ color: '#f5b864', fontSize: 13, marginRight: 4, letterSpacing: '0.01em' }}>
-            Simmer &amp; Cut
-          </strong>
+          <BrandMark>
+            <span className="dot" />
+            <strong>Simmer &amp; Cut</strong>
+          </BrandMark>
           {AGENT_ORDER.map((id) => {
             const bp = AGENT_BLUEPRINTS[id]
             const ag = officeState.agents[id]
@@ -219,31 +220,40 @@ function App() {
           {officeState.low_power_mode && (
             <Chip
               icon={<BoltIcon />}
-              label="Low-Power Mode (FFmpeg)"
+              label="Low-Power (FFmpeg)"
               color="warning"
               size="small"
             />
           )}
-          <HuddleActionBtn
-            type="button"
-            disabled={huddlePending || Boolean(activeHuddle)}
-            onClick={handleQuickHuddle}
-            title="Bring idle agents together to brainstorm ideas & share skills"
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12,
+              color: '#d4daf0',
+              fontWeight: 500,
+            }}
           >
-            <GroupsIcon style={{ fontSize: 16 }} />
-            <span>{activeHuddle ? 'Huddle Live' : huddlePending ? 'Gathering...' : 'Start Huddle'}</span>
-          </HuddleActionBtn>
-          <span style={{ fontSize: 12, color: '#cbd1e6' }}>
-            Series Day {officeState.studio.active_series_day} ·{' '}
+            <span>Series Day {officeState.studio.active_series_day}</span>
+            <span style={{ color: 'rgba(255,255,255,0.22)' }}>|</span>
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: wsConnection === 'live' ? '#42eacb' : '#f5b864',
+              }}
+            />
             <strong style={{ color: wsConnection === 'live' ? '#42eacb' : '#f5b864' }}>
-              {wsConnection === 'live' ? 'Live WS' : '30 FPS'}
+              {wsConnection === 'live' ? 'Live' : '30 FPS'}
             </strong>
           </span>
         </PillGroup>
       </TopStatusStrip>
 
-      {/* Live Huddle Banner when agents are discussing in Atrium or Boardroom */}
-      {activeHuddle && !computerDialogOpen && !whiteboardDialogOpen && !avatarDialogOpen && (
+      {/* Live Huddle Banner when agents are discussing */}
+      {activeHuddle && !modalOpen && (
         <ActiveHuddleBanner
           type="button"
           onClick={() =>
@@ -251,7 +261,7 @@ function App() {
           }
           title="Click to open Huddles & Learning log"
         >
-          <ForumIcon style={{ fontSize: 16, color: '#f5b864' }} />
+          <ForumIcon style={{ fontSize: 15, color: '#f5b864', flexShrink: 0 }} />
           <span>
             <strong>
               {activeHuddle.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'} Huddle
@@ -274,7 +284,7 @@ function App() {
         </>
       )}
 
-      {!computerDialogOpen && !whiteboardDialogOpen && !avatarDialogOpen && <HelperButtonGroup />}
+      {!modalOpen && <HelperButtonGroup />}
     </Backdrop>
   )
 }

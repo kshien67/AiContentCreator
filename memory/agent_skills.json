@@ -1,53 +1,343 @@
 {
   "version": 1,
-  "updated_at": null,
+  "updated_at": "2026-12-11T08:59:20+08:00",
   "agents": {
     "elena": {
       "level": 1,
-      "xp": 40,
-      "discussions_count": 0,
+      "xp": 85,
+      "discussions_count": 2,
       "skills": [
-        { "name": "Hook Pattern Mining", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
-        { "name": "Budget Cost Breakdown", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+        {
+          "name": "Hook Pattern Mining",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Budget Cost Breakdown",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Zero-Cleanup Hook Framing",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "marcus",
+          "learned_at": "2026-12-11T08:58:59+08:00"
+        }
       ]
     },
     "marcus": {
       "level": 1,
-      "xp": 40,
-      "discussions_count": 0,
+      "xp": 85,
+      "discussions_count": 2,
       "skills": [
-        { "name": "0.5s Sensory Payoff", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
-        { "name": "Mixed-Angle Continuity", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+        {
+          "name": "0.5s Sensory Payoff",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Mixed-Angle Continuity",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Micro-Zoom Shot Planning",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "devon",
+          "learned_at": "2026-12-11T08:58:56+08:00"
+        }
       ]
     },
     "devon": {
       "level": 1,
-      "xp": 40,
-      "discussions_count": 0,
+      "xp": 75,
+      "discussions_count": 1,
       "skills": [
-        { "name": "FFmpeg Micro-Zoom", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
-        { "name": "ASMR BGM Ducking", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+        {
+          "name": "FFmpeg Micro-Zoom",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "ASMR BGM Ducking",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Kinetic Pacing Transitions",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "marcus",
+          "learned_at": "2026-12-11T08:58:56+08:00"
+        }
       ]
     },
     "chloe": {
       "level": 1,
-      "xp": 40,
-      "discussions_count": 0,
+      "xp": 75,
+      "discussions_count": 1,
       "skills": [
-        { "name": "Appetite Frame Scoring", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
-        { "name": "1080x1080 Grid Typography", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+        {
+          "name": "Appetite Frame Scoring",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "1080x1080 Grid Typography",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "High-Contrast Bowl Styling",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "elena",
+          "learned_at": "2026-12-11T08:59:20+08:00"
+        }
       ]
     },
     "maya": {
-      "level": 1,
-      "xp": 40,
-      "discussions_count": 0,
+      "level": 2,
+      "xp": 110,
+      "discussions_count": 2,
       "skills": [
-        { "name": "Pre-Flight QA Gate", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
-        { "name": "Save-Trigger Captions", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+        {
+          "name": "Pre-Flight QA Gate",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Save-Trigger Captions",
+          "level": 1,
+          "xp": 20,
+          "learned_from": "core",
+          "learned_at": "2026-12-10T00:00:00+08:00"
+        },
+        {
+          "name": "Recipe-Card Caption Structure",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "elena",
+          "learned_at": "2026-12-11T08:58:59+08:00"
+        },
+        {
+          "name": "Commuter Save-Trigger CTA",
+          "level": 1,
+          "xp": 25,
+          "learned_from": "chloe",
+          "learned_at": "2026-12-11T08:59:20+08:00"
+        }
       ]
     }
   },
-  "used_local_seeds": [],
-  "recent_discussions": []
+  "used_local_seeds": [
+    "one_pan_scallion_egg_noodles",
+    "lazy_15m_miso_butter_salmon",
+    "rm9_creamy_tomyum_pasta"
+  ],
+  "recent_discussions": [
+    {
+      "id": "HUD-001",
+      "topic": "10-minute one-pan scallion oil egg noodles",
+      "location": "coffee_atrium",
+      "participants": [
+        "devon",
+        "marcus"
+      ],
+      "turns": [
+        {
+          "speaker": "devon",
+          "text": "Static overhead tripod shots feel slow after 2 seconds unless we push a gentle 1.04x micro-zoom."
+        },
+        {
+          "speaker": "marcus",
+          "text": "Let's alternate overhead pan shots with handheld chopstick-lift close-ups every 1.6 seconds."
+        },
+        {
+          "speaker": "devon",
+          "text": "That rhythm on 10-minute scallion oil noodles will feel super kinetic without losing cozy warmth."
+        },
+        {
+          "speaker": "marcus",
+          "text": "Awesome — queuing scallion oil egg noodles and updating our mixed-angle transition pacing!"
+        }
+      ],
+      "idea_created": {
+        "id": "IDEA-001",
+        "concept": "10-minute one-pan scallion oil crispy egg noodles",
+        "category": "quick_meal",
+        "notes": "Alternate overhead tripod + handheld chopstick lift every 1.6s with 1.04x micro-zoom.",
+        "status": "queued",
+        "added_via": "agent_huddle",
+        "created_at": "2026-12-11T08:58:56+08:00",
+        "blueprint": null
+      },
+      "playbook_rule_added": "Alternate overhead tripod and handheld close-up cuts every 1.5–1.8s on one-pan noodle reels.",
+      "skills_gained": [
+        {
+          "agent_id": "devon",
+          "skill_name": "Kinetic Pacing Transitions",
+          "skill_level": 1,
+          "agent_level": 1,
+          "learned_from": "marcus",
+          "is_new": true,
+          "xp": 25
+        },
+        {
+          "agent_id": "marcus",
+          "skill_name": "Micro-Zoom Shot Planning",
+          "skill_level": 1,
+          "agent_level": 1,
+          "learned_from": "devon",
+          "is_new": true,
+          "xp": 25
+        }
+      ],
+      "source": "local",
+      "created_at": "2026-12-11T08:58:56+08:00"
+    },
+    {
+      "id": "HUD-002",
+      "topic": "15-minute air-fryer miso butter glazed fish",
+      "location": "boardroom",
+      "participants": [
+        "elena",
+        "marcus",
+        "maya"
+      ],
+      "turns": [
+        {
+          "speaker": "elena",
+          "text": "Air-fryer 'no-wash' weekday meals are trending fast — what about 15-minute miso butter glazed fish?"
+        },
+        {
+          "speaker": "marcus",
+          "text": "Show the bubbling caramelized glaze right out of the basket in shot 1, then 3 quick prep cuts."
+        },
+        {
+          "speaker": "maya",
+          "text": "I'll list exact spoon measurements right in the caption so people save it as a real recipe card."
+        },
+        {
+          "speaker": "elena",
+          "text": "Love that! Saving the concept and adding 'exact spoon ratios in caption' to our playbook."
+        }
+      ],
+      "idea_created": {
+        "id": "IDEA-002",
+        "concept": "15-minute air-fryer miso butter caramelized fish (no-wash dinner)",
+        "category": "quick_meal",
+        "notes": "Open on sizzling glaze right out of air fryer; include exact spoon measurements in caption.",
+        "status": "queued",
+        "added_via": "agent_huddle",
+        "created_at": "2026-12-11T08:58:59+08:00",
+        "blueprint": null
+      },
+      "playbook_rule_added": "Include exact spoon measurements in the first 4 caption lines to boost recipe-card save rate.",
+      "skills_gained": [
+        {
+          "agent_id": "maya",
+          "skill_name": "Recipe-Card Caption Structure",
+          "skill_level": 1,
+          "agent_level": 1,
+          "learned_from": "elena",
+          "is_new": true,
+          "xp": 25
+        },
+        {
+          "agent_id": "elena",
+          "skill_name": "Zero-Cleanup Hook Framing",
+          "skill_level": 1,
+          "agent_level": 1,
+          "learned_from": "marcus",
+          "is_new": true,
+          "xp": 25
+        }
+      ],
+      "source": "local",
+      "created_at": "2026-12-11T08:58:59+08:00"
+    },
+    {
+      "id": "HUD-003",
+      "topic": "RM9 10-minute creamy tom yum pasta",
+      "location": "boardroom",
+      "participants": [
+        "elena",
+        "chloe",
+        "maya"
+      ],
+      "turns": [
+        {
+          "speaker": "maya",
+          "text": "Our 18:30 weekday posts get the most saves when the cover shows both price and cook time."
+        },
+        {
+          "speaker": "chloe",
+          "text": "For RM9 creamy tom yum pasta, I'll lock 'RM9 · 10 MIN' inside the center 1080x1080 safe square."
+        },
+        {
+          "speaker": "elena",
+          "text": "Let's contrast the bright orange chili oil swirl against a dark ceramic bowl for maximum appetite pop."
+        },
+        {
+          "speaker": "maya",
+          "text": "Perfect. I'll pair it with a 5-ingredient save-trigger CTA so busy commuters bookmark it."
+        }
+      ],
+      "idea_created": {
+        "id": "IDEA-003",
+        "concept": "RM9 creamy tom yum pasta in 10 minutes for lazy weeknights",
+        "category": "budget",
+        "notes": "Dark ceramic bowl + orange chili swirl cover; 'RM9 · 10 MIN' bold center headline.",
+        "status": "queued",
+        "added_via": "agent_huddle",
+        "created_at": "2026-12-11T08:59:20+08:00",
+        "blueprint": null,
+        "cost_hint": "RM9"
+      },
+      "playbook_rule_added": "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners.",
+      "skills_gained": [
+        {
+          "agent_id": "chloe",
+          "skill_name": "High-Contrast Bowl Styling",
+          "skill_level": 1,
+          "agent_level": 1,
+          "learned_from": "elena",
+          "is_new": true,
+          "xp": 25
+        },
+        {
+          "agent_id": "maya",
+          "skill_name": "Commuter Save-Trigger CTA",
+          "skill_level": 1,
+          "agent_level": 2,
+          "learned_from": "chloe",
+          "is_new": true,
+          "xp": 25
+        }
+      ],
+      "source": "local",
+      "created_at": "2026-12-11T08:59:20+08:00"
+    }
+  ]
 }

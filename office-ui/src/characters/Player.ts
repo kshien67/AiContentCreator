@@ -12,13 +12,17 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   playerId: string
   playerTexture: string
   playerBehavior = PlayerBehavior.IDLE
-  playerName: Phaser.GameObjects.Text
-  nameplateBg: Phaser.GameObjects.Graphics
   playerContainer: Phaser.GameObjects.Container
   shadowSprite?: Phaser.GameObjects.Image
-  private playerDialogBubble: Phaser.GameObjects.Container
   private timeoutID?: number
-  protected dotColor = 0x42eacb
+
+  // Crisp HTML/DOM Overlay metadata (rendered by WorldOverlay.tsx at native Retina DPI)
+  displayName = ''
+  dotColorHex = '#42eacb'
+  borderColorHex?: string
+  bubbleText: string | null = null
+  bubbleWarm = false
+  speaking = false
 
   constructor(
     scene: Phaser.Scene,
@@ -40,27 +44,12 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.scene.textures.exists('fx_contact_shadow')) {
       this.shadowSprite = this.scene.add
         .image(this.x, this.y + 18, 'fx_contact_shadow')
-        .setScale(0.56)
+        .setScale(0.58)
         .setDepth(this.y - 6)
     }
 
+    // Keep lightweight invisible physics container for existing SkyOffice collision parity
     this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
-
-    this.nameplateBg = this.scene.add.graphics()
-    this.playerContainer.add(this.nameplateBg)
-
-    this.playerDialogBubble = this.scene.add.container(0, 0).setDepth(5000)
-    this.playerContainer.add(this.playerDialogBubble)
-
-    this.playerName = this.scene.add
-      .text(4, 0, '')
-      .setFontFamily('Roboto, Arial, sans-serif')
-      .setFontSize(11)
-      .setStyle({ fontWeight: 'bold' })
-      .setColor('#ffffff')
-      .setOrigin(0.5)
-    this.playerContainer.add(this.playerName)
-
     this.scene.physics.world.enable(this.playerContainer)
     const playContainerBody = this.playerContainer.body as Phaser.Physics.Arcade.Body
     const collisionScale = [0.5, 0.2]
@@ -69,60 +58,21 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
       .setOffset(-8, this.height * (1 - collisionScale[1]) + 6)
   }
 
-  protected redrawNameplate(borderColor?: number) {
-    this.nameplateBg.clear()
-    const text = this.playerName.text
-    if (!text) return
-    const w = this.playerName.width + 20
-    const h = 17
-    const x = -w / 2
-    const y = -h / 2
-    this.nameplateBg.fillStyle(0x161926, 0.86)
-    this.nameplateBg.fillRoundedRect(x, y, w, h, 5)
-    if (borderColor) {
-      this.nameplateBg.lineStyle(1.3, borderColor, 0.95)
-      this.nameplateBg.strokeRoundedRect(x, y, w, h, 5)
-    }
-    this.nameplateBg.fillStyle(this.dotColor, 1)
-    this.nameplateBg.fillCircle(x + 7, 0, 3)
+  private numToHex(num: number): string {
+    return `#${num.toString(16).padStart(6, '0')}`
   }
 
   setNameBadge(label: string, dotHex = 0x42eacb, borderHex?: number) {
-    this.dotColor = dotHex
-    this.playerName.setText(label)
-    this.redrawNameplate(borderHex)
+    this.displayName = label
+    this.dotColorHex = this.numToHex(dotHex)
+    this.borderColorHex = borderHex != null ? this.numToHex(borderHex) : undefined
   }
 
   updateDialogBubble(content: string, durationMs = 6000, warmStyle = false) {
     this.clearDialogBubble()
-
-    const dialogBubbleText = content.length <= 84 ? content : content.substring(0, 84).concat('...')
-
-    const innerText = this.scene.add
-      .text(0, 0, dialogBubbleText, { wordWrap: { width: 195, useAdvancedWrap: true } })
-      .setFontFamily('Roboto, Arial, sans-serif')
-      .setFontSize(11.5)
-      .setColor('#181a26')
-      .setOrigin(0.5)
-
-    const innerTextHeight = innerText.height
-    const innerTextWidth = innerText.width
-
-    innerText.setY(-innerTextHeight / 2 - 15)
-    const dialogBoxWidth = innerTextWidth + 14
-    const dialogBoxHeight = innerTextHeight + 8
-    const dialogBoxX = innerText.x - innerTextWidth / 2 - 7
-    const dialogBoxY = innerText.y - innerTextHeight / 2 - 4
-
-    this.playerDialogBubble.add(
-      this.scene.add
-        .graphics()
-        .fillStyle(warmStyle ? 0xfff8eb : 0xffffff, 0.98)
-        .fillRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 6)
-        .lineStyle(1.6, warmStyle ? 0xf5b864 : 0x222639, 1)
-        .strokeRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 6)
-    )
-    this.playerDialogBubble.add(innerText)
+    const clean = content.length <= 135 ? content : content.substring(0, 132).concat('...')
+    this.bubbleText = clean
+    this.bubbleWarm = warmStyle
 
     this.timeoutID = window.setTimeout(() => {
       this.clearDialogBubble()
@@ -133,11 +83,12 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     if (!this.shadowSprite) return
     this.shadowSprite.setPosition(this.x, this.y + (isSeated ? 14 : 18))
     this.shadowSprite.setDepth(this.y - 6)
-    this.shadowSprite.setAlpha(isSeated ? 0.35 : 0.72)
+    this.shadowSprite.setAlpha(isSeated ? 0.36 : 0.74)
   }
 
   clearDialogBubble() {
     clearTimeout(this.timeoutID)
-    this.playerDialogBubble.removeAll(true)
+    this.bubbleText = null
+    this.bubbleWarm = false
   }
 }

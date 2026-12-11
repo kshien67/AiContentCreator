@@ -95,6 +95,14 @@ def main() -> None:
     for y in range(13, 21):
         ground[y][3] = 414
 
+    # Warm inlaid architectural rugs inside the Central Atrium (100% walkable!)
+    # 1) Coffee Lounge Carpet (x=10..17, y=15..19)
+    fill(10, 15, 17, 19, 2383)
+    # 2) Central Huddle Parquet Rug (x=22..29, y=15..19)
+    fill(22, 15, 29, 19, 1607)
+    # 3) Game & Pool Lounge Carpet (x=35..41, y=15..19)
+    fill(35, 15, 41, 19, 2383)
+
     top_doors = {8, 9, 19, 20, 33, 34}
     for x in range(3, 43):
         if x in top_doors:
@@ -360,31 +368,44 @@ def main() -> None:
     # =========================================================================
     # CENTRAL ATRIUM & COFFEE BREAK LOUNGE (y = 13..20, x = 3..42)
     # =========================================================================
-    # Coffee Vending Machine + Side Drawer + Single Studio Watercooler
-    add_obj("VendingMachine", 5488, 5.2, 15.2, w=48, h=72)
+    # Coffee Vending Machine + Side Drawer + Single Studio Watercooler + Potted Plants
+    add_obj("VendingMachine", 5488, 4.8, 15.2, w=48, h=72)
     add_obj("GenericObjects", 4447, 7, 14)
     add_obj("GenericObjectsOnCollide", 4463, 7, 15)
     stamp_watercooler(8, 13)
+    stamp_potted_plant(3, 17)
+    stamp_potted_plant(41, 13)
 
-    # Cozy Lounge Armchair Pods with Snake Plants + Warm Coffee Tables
-    for pod_tx in (12, 16, 26):
+    # 1) Left Coffee Lounge Pod (on warm carpet x=10..17, y=15..19)
+    for pod_tx in (12, 16):
         add_obj("Objects", 2782, pod_tx, 16)
         add_obj("Objects", 2798, pod_tx, 17)
         add_obj("ObjectsOnCollide", 2814, pod_tx, 18)
         add_obj("Chair", 2574, pod_tx - 1, 17, w=32, h=64, props={"direction": "right"})
         add_obj("Chair", 2573, pod_tx + 1, 17, w=32, h=64, props={"direction": "left"})
 
-    stamp_wood_table(20, 14)
-    stamp_wood_table(31, 14)
+    # 2) Central Huddle & Cafe Seating Cluster (on warm parquet rug x=22..29, y=15..19)
+    stamp_wood_table(25, 16)
+    add_obj("Chair", 2574, 23, 17, w=32, h=64, props={"direction": "right"})
+    add_obj("Chair", 2573, 28, 17, w=32, h=64, props={"direction": "left"})
+    add_obj("Chair", 2580, 24, 15, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2581, 25, 15, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2582, 26, 15, w=32, h=64, props={"direction": "down"})
+    stamp_potted_plant(22, 14)
+    stamp_potted_plant(29, 14)
 
-    # Pool / Game Table in Right Atrium Lounge
+    # Side Espresso Table + Cozy Bench near Pool Lounge
+    stamp_wood_table(31, 15)
+    add_obj("Chair", 2574, 30, 16, w=32, h=64, props={"direction": "right"})
+
+    # 3) Pool / Game Lounge (on warm carpet x=35..41, y=15..19)
     pool_tiles = [
         (5092, 0, 0), (5093, 1, 0), (5094, 2, 0), (5095, 3, 0),
         (5108, 0, 1), (5109, 1, 1), (5110, 2, 1), (5111, 3, 1), (5105, 1, 1),
         (5124, 0, 2), (5125, 1, 2), (5126, 2, 2), (5127, 3, 2),
     ]
     for gid, dx, dy in pool_tiles:
-        add_obj("Basement", gid, 37 + dx, 16 + dy)
+        add_obj("Basement", gid, 36 + dx, 16 + dy)
 
     # =========================================================================
     # ROOM 4: CHLOE — DESIGN STUDIO (Bottom-Left, x = 3..14, y = 23..31)

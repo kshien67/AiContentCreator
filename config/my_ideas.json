@@ -1,5 +1,37 @@
 {
   "version": 1,
-  "updated_at": null,
-  "ideas": []
+  "updated_at": "2026-12-11T08:59:20+08:00",
+  "ideas": [
+    {
+      "id": "IDEA-001",
+      "concept": "10-minute one-pan scallion oil crispy egg noodles",
+      "category": "quick_meal",
+      "notes": "Alternate overhead tripod + handheld chopstick lift every 1.6s with 1.04x micro-zoom.",
+      "status": "queued",
+      "added_via": "agent_huddle",
+      "created_at": "2026-12-11T08:58:56+08:00",
+      "blueprint": null
+    },
+    {
+      "id": "IDEA-002",
+      "concept": "15-minute air-fryer miso butter caramelized fish (no-wash dinner)",
+      "category": "quick_meal",
+      "notes": "Open on sizzling glaze right out of air fryer; include exact spoon measurements in caption.",
+      "status": "queued",
+      "added_via": "agent_huddle",
+      "created_at": "2026-12-11T08:58:59+08:00",
+      "blueprint": null
+    },
+    {
+      "id": "IDEA-003",
+      "concept": "RM9 creamy tom yum pasta in 10 minutes for lazy weeknights",
+      "category": "budget",
+      "notes": "Dark ceramic bowl + orange chili swirl cover; 'RM9 · 10 MIN' bold center headline.",
+      "status": "queued",
+      "added_via": "agent_huddle",
+      "created_at": "2026-12-11T08:59:20+08:00",
+      "blueprint": null,
+      "cost_hint": "RM9"
+    }
+  ]
 }

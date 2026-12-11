@@ -1,23 +1,89 @@
 {
   "version": 1,
-  "updated_at": null,
+  "updated_at": "2026-12-11T08:59:20+08:00",
   "rules": {
-    "reel_length_sec": { "min": 25, "max": 45, "target": 32 },
-    "avg_shot_length_sec": { "min": 1.2, "max": 2.5, "target": 1.8 },
-    "opening": {
-      "payoff_preview_sec": { "min": 1.5, "max": 2.5 },
-      "never_open_on": ["cold pan", "empty board", "raw ingredients without motion"],
-      "preferred_payoffs": ["cheese pull", "crisp sizzle", "glaze pour", "plated dish"]
+    "reel_length_sec": {
+      "min": 25,
+      "max": 45,
+      "target": 32
     },
-    "dead_air": ["pauses", "camera adjustments", "repetitive stirring"],
+    "avg_shot_length_sec": {
+      "min": 1.2,
+      "max": 2.5,
+      "target": 1.8
+    },
+    "opening": {
+      "payoff_preview_sec": {
+        "min": 1.5,
+        "max": 2.5
+      },
+      "never_open_on": [
+        "cold pan",
+        "empty board",
+        "raw ingredients without motion"
+      ],
+      "preferred_payoffs": [
+        "cheese pull",
+        "crisp sizzle",
+        "glaze pour",
+        "plated dish"
+      ]
+    },
+    "dead_air": [
+      "pauses",
+      "camera adjustments",
+      "repetitive stirring"
+    ],
     "angle_transitions": [],
     "top_hook_structures": [],
     "top_saving_formats": [],
-    "best_posted_hours": [18, 19],
-    "audio": { "bgm_duck_db": -20, "keep_asmr": true }
+    "best_posted_hours": [
+      18,
+      19
+    ],
+    "audio": {
+      "bgm_duck_db": -20,
+      "keep_asmr": true
+    }
   },
   "notes": [
-    "Seed playbook. Elena rewrites these rules after each daily learning retrospective once real Instagram metrics exist."
+    "Seed playbook. Elena rewrites these rules after each daily learning retrospective once real Instagram metrics exist.",
+    "Alternate overhead tripod and handheld close-up cuts every 1.5–1.8s on one-pan noodle reels.",
+    "Include exact spoon measurements in the first 4 caption lines to boost recipe-card save rate.",
+    "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners."
   ],
-  "learning_history": []
+  "learning_history": [
+    {
+      "ts": "2026-12-11T08:58:56+08:00",
+      "source": "agent_huddle:local",
+      "participants": [
+        "devon",
+        "marcus"
+      ],
+      "topic": "10-minute one-pan scallion oil egg noodles",
+      "rule": "Alternate overhead tripod and handheld close-up cuts every 1.5–1.8s on one-pan noodle reels."
+    },
+    {
+      "ts": "2026-12-11T08:58:59+08:00",
+      "source": "agent_huddle:local",
+      "participants": [
+        "elena",
+        "marcus",
+        "maya"
+      ],
+      "topic": "15-minute air-fryer miso butter glazed fish",
+      "rule": "Include exact spoon measurements in the first 4 caption lines to boost recipe-card save rate."
+    },
+    {
+      "ts": "2026-12-11T08:59:20+08:00",
+      "source": "agent_huddle:local",
+      "participants": [
+        "elena",
+        "chloe",
+        "maya"
+      ],
+      "topic": "RM9 10-minute creamy tom yum pasta",
+      "rule": "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners."
+    }
+  ]
 }

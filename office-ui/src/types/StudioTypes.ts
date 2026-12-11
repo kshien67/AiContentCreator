@@ -134,7 +134,7 @@ export const AGENT_BLUEPRINTS: Record<AgentId, AgentBlueprint> = {
     // Chair at tx=5, ty=9 -> x = 5*32+16 = 176, y = 9*32-32+3 = 259
     deskSeat: { x: 176, y: 259 },
     doorway: { x: 272, y: 384 },
-    loungeSpot: { x: 352, y: 515, sitDir: 'right' }, // Left cafe chair (tx=11, ty=17)
+    loungeSpot: { x: 368, y: 512, sitDir: 'right' }, // Left coffee lounge chair (tx=11, ty=17)
     idleRoamsToLounge: false,
   },
   marcus: {
@@ -148,7 +148,7 @@ export const AGENT_BLUEPRINTS: Record<AgentId, AgentBlueprint> = {
     // Chair at tx=22, ty=9 -> x = 22*32+16 = 720, y = 259
     deskSeat: { x: 720, y: 259 },
     doorway: { x: 624, y: 384 },
-    loungeSpot: { x: 560, y: 515, sitDir: 'left' }, // Center cafe chair (tx=17, ty=17)
+    loungeSpot: { x: 560, y: 512, sitDir: 'left' }, // Mid-left coffee lounge chair (tx=17, ty=17)
     idleRoamsToLounge: true,
   },
   devon: {
@@ -162,7 +162,7 @@ export const AGENT_BLUEPRINTS: Record<AgentId, AgentBlueprint> = {
     // Chair at tx=30, ty=8 -> x = 30*32+16 = 976, y = 8*32-32+3 = 227
     deskSeat: { x: 976, y: 227 },
     doorway: { x: 1072, y: 384 },
-    loungeSpot: { x: 1136, y: 530 }, // Standing by Pool Table in Atrium
+    loungeSpot: { x: 1120, y: 536 }, // Standing by Pool Table in Atrium
     idleRoamsToLounge: false,
   },
   chloe: {
@@ -176,7 +176,7 @@ export const AGENT_BLUEPRINTS: Record<AgentId, AgentBlueprint> = {
     // Chair at tx=6, ty=29 -> x = 6*32+16 = 208, y = 29*32-32+3 = 899
     deskSeat: { x: 208, y: 899 },
     doorway: { x: 272, y: 688 },
-    loungeSpot: { x: 416, y: 515, sitDir: 'left' }, // Cafe chair (tx=13, ty=17)
+    loungeSpot: { x: 432, y: 512, sitDir: 'left' }, // Left lounge facing chair (tx=13, ty=17)
     idleRoamsToLounge: false,
   },
   maya: {
@@ -191,7 +191,7 @@ export const AGENT_BLUEPRINTS: Record<AgentId, AgentBlueprint> = {
     // Chair at tx=19, ty=29 -> x = 19*32+16 = 624, y = 899
     deskSeat: { x: 624, y: 899 },
     doorway: { x: 688, y: 688 },
-    loungeSpot: { x: 800, y: 515, sitDir: 'right' }, // Right cafe chair (tx=25, ty=17)
+    loungeSpot: { x: 912, y: 512, sitDir: 'left' }, // Parquet lounge right armchair (tx=28, ty=17)
     idleRoamsToLounge: true,
   },
 }

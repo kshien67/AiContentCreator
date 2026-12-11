@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { BackgroundMode } from '../types/BackgroundMode'
 import { AGENT_BLUEPRINTS, AGENT_ORDER, AgentId, OfficeStateDoc } from '../types/StudioTypes'
+import { overlayBridge } from '../services/OverlayBridge'
 
 interface DustMote {
   sprite: Phaser.GameObjects.Image
@@ -31,7 +32,6 @@ export default class AtmosphereFX {
   private reducedMotion = false
 
   private sunbeams: Phaser.GameObjects.Image[] = []
-  private dayWarmWash!: Phaser.GameObjects.Rectangle
   private nightShade!: Phaser.GameObjects.Rectangle
   private nightLamps: Phaser.GameObjects.Image[] = []
   private monitorGlows = new Map<AgentId, Phaser.GameObjects.Image>()
@@ -150,56 +150,51 @@ export default class AtmosphereFX {
   /** Soft architectural wall-base & exterior building drop shadows for realistic depth */
   private buildShadows() {
     const g = this.scene.add.graphics().setDepth(2)
-    // Building floating drop shadow over the sky clouds
-    g.fillStyle(0x141828, 0.22)
-    g.fillRoundedRect(74, 44, 41 * 32, 31.4 * 32, 10)
+    // Crisp architectural exterior drop shadow over the sky clouds
+    g.fillStyle(0x101424, 0.28)
+    g.fillRoundedRect(74, 46, 41 * 32, 31.4 * 32, 10)
 
-    // Subtle interior wall-base ambient occlusion bands
+    // Crisp wall-base ambient occlusion bands for realistic depth without washing out contrast
     const ao = this.scene.add.graphics().setDepth(8)
-    ao.fillStyle(0x1f1814, 0.1)
+    ao.fillStyle(0x141016, 0.14)
     ao.fillRect(96, 96, 40 * 32, 10)
     ao.fillRect(96, 416, 40 * 32, 12)
     ao.fillRect(96, 736, 40 * 32, 10)
   }
 
   private buildLightingLayers() {
-    // 1. Subtle golden-hour interior warmth wash (DAY mode)
-    this.dayWarmWash = this.scene.add
-      .rectangle(23 * 32, 17 * 32, 40 * 32, 30 * 32, 0xffd79b, 0.09)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(4200)
-
-    // 2. Diagonal Sunbeam shafts from all 5 back-wall windows
+    // 1. Diagonal Golden-Hour Sunbeam shafts from all 5 back-wall windows
+    // (No milky full-floor additive wash — preserves razor-sharp pixel blacks & vibrant color!)
     const windowX = [10.8, 21.8, 29.8, 34.8, 39.8]
     for (const wx of windowX) {
       const beam = this.scene.add
         .image(wx * 32 + 24, 5.2 * 32, 'fx_sunbeam')
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.32)
+        .setAlpha(0.24)
         .setDepth(4210)
       this.sunbeams.push(beam)
     }
 
-    // 3. Cozy twilight overlay for NIGHT mode
+    // 2. Cozy twilight overlay for NIGHT mode
     this.nightShade = this.scene.add
-      .rectangle(23 * 32, 17 * 32, 42 * 32, 32 * 32, 0x1c2548, 0.42)
+      .rectangle(23 * 32, 17 * 32, 42 * 32, 32 * 32, 0x1a2244, 0.44)
       .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setDepth(4220)
       .setVisible(false)
 
-    // 4. Warm golden Edison lamp pools across rooms (bright in NIGHT mode, soft warmth in DAY!)
+    // 3. Warm golden Edison lamp pools across rooms (bright in NIGHT mode, subtle warm accent in DAY)
     const lampSpots: Array<[number, number, number]> = [
-      [6.5, 6.8, 1.35],   // Elena's Research Library
-      [19.5, 6.6, 1.35],  // Marcus's Screening Room
-      [31.0, 6.2, 1.45],  // Devon's Primary Editing Rig
-      [37.5, 6.2, 1.25],  // Devon's Render Node
-      [7.0, 15.6, 1.35],  // Coffee Vending Bar
-      [18.0, 16.5, 1.55], // Central Atrium Lounge
-      [30.0, 16.5, 1.4],  // Atrium Right Promenade
-      [38.5, 17.0, 1.25], // Pool Table Lamp
-      [7.5, 26.8, 1.35],  // Chloe's Design Studio
-      [20.5, 26.8, 1.35], // Maya's Growth & Ops
-      [35.0, 26.8, 1.65], // Boardroom Conference Table Lamp
+      [6.5, 6.8, 1.3],    // Elena's Research Library
+      [19.5, 6.6, 1.3],   // Marcus's Screening Room
+      [31.0, 6.2, 1.4],   // Devon's Primary Editing Rig
+      [37.5, 6.2, 1.2],   // Devon's Render Node
+      [6.8, 15.6, 1.3],   // Coffee Vending Bar
+      [14.0, 17.0, 1.4],  // Left Coffee Lounge Carpet
+      [25.5, 16.8, 1.55], // Central Parquet Huddle Lounge
+      [38.0, 17.0, 1.35], // Pool Table Lamp
+      [7.5, 26.8, 1.3],   // Chloe's Design Studio
+      [20.5, 26.8, 1.3],  // Maya's Growth & Ops
+      [35.0, 26.8, 1.6],  // Boardroom Conference Table Lamp
     ]
     for (const [lx, ly, sc] of lampSpots) {
       const lamp = this.scene.add
@@ -210,14 +205,14 @@ export default class AtmosphereFX {
       this.nightLamps.push(lamp)
     }
 
-    // 5. Screen-space subtle warm framing vignette
+    // 4. Screen-space subtle framing vignette
     const cam = this.scene.cameras.main
     this.vignette = this.scene.add
       .image(cam.width * 0.5, cam.height * 0.5, 'fx_vignette')
       .setScrollFactor(0)
       .setDisplaySize(cam.width, cam.height)
       .setDepth(4900)
-      .setAlpha(0.55)
+      .setAlpha(0.32)
 
     this.scene.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
       if (this.vignette && this.vignette.active) {
@@ -261,13 +256,13 @@ export default class AtmosphereFX {
       })
     }
 
-    // Coffee steam wisps rising gently above the VendingMachine & cafe pods
+    // Coffee & atrium steam wisps aligned to updated VendingMachine & Parquet Coffee Table
     const steamOrigins: Array<[number, number]> = [
-      [188, 456],
-      [194, 458],
-      [648, 466],
-      [656, 468],
-      [1000, 466],
+      [176, 456],
+      [182, 458],
+      [814, 514],
+      [824, 516],
+      [1008, 482],
     ]
     steamOrigins.forEach(([ox, oy], idx) => {
       const sp = this.scene.add
@@ -289,11 +284,10 @@ export default class AtmosphereFX {
   setMode(mode: BackgroundMode) {
     this.mode = mode
     const isDay = mode === BackgroundMode.DAY
-    this.dayWarmWash.setVisible(isDay)
     this.sunbeams.forEach((b) => b.setVisible(isDay))
     this.nightShade.setVisible(!isDay)
-    this.nightLamps.forEach((l) => l.setAlpha(isDay ? 0.14 : 0.62))
-    this.vignette.setAlpha(isDay ? 0.42 : 0.72)
+    this.nightLamps.forEach((l) => l.setAlpha(isDay ? 0.08 : 0.6))
+    this.vignette.setAlpha(isDay ? 0.28 : 0.68)
   }
 
   setLowPower(lowPower: boolean) {
@@ -341,26 +335,9 @@ export default class AtmosphereFX {
     })
   }
 
-  /** Floating golden celebration toast above an agent when they learn a skill or log an idea! */
+  /** Floating golden celebration toast above an agent (rendered razor-sharp via HTML WorldOverlay!) */
   spawnLearningToast(x: number, y: number, text: string, colorHex = '#ffd873') {
-    const label = this.scene.add
-      .text(x, y - 48, text)
-      .setFontFamily('Roboto, Arial, sans-serif')
-      .setFontSize(11)
-      .setStyle({ fontWeight: 'bold' })
-      .setColor(colorHex)
-      .setStroke('#141826', 3)
-      .setOrigin(0.5)
-      .setDepth(11000)
-
-    this.scene.tweens.add({
-      targets: label,
-      y: y - 88,
-      alpha: { from: 1, to: 0 },
-      duration: 3400,
-      ease: 'Cubic.easeOut',
-      onComplete: () => label.destroy(),
-    })
+    overlayBridge.pushToast(x, y - 44, text, colorHex, 3400)
   }
 
   update(t: number, dt: number) {
@@ -371,7 +348,7 @@ export default class AtmosphereFX {
     // Gentle sunlit window breathing
     if (this.mode === BackgroundMode.DAY) {
       this.sunbeams.forEach((b, idx) => {
-        b.setAlpha(0.26 + Math.sin(sec * 0.7 + idx * 0.8) * 0.06)
+        b.setAlpha(0.2 + Math.sin(sec * 0.7 + idx * 0.8) * 0.04)
       })
       for (const m of this.motes) {
         m.sprite.setVisible(true)

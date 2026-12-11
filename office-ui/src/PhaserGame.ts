@@ -8,6 +8,14 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'phaser-container',
   backgroundColor: '#93cbee',
   pixelArt: true, // Crisp nearest-neighbor scaling on all LimeZu pixel tilesets & spritesheets
+  roundPixels: true,
+  antialias: false,
+  render: {
+    pixelArt: true,
+    roundPixels: true,
+    antialias: false,
+    powerPreference: 'high-performance',
+  },
   fps: {
     target: 30, // Section 8 Performance Guardrail: cap rendering to 30 FPS for local FFmpeg
     forceSetTimeOut: true,

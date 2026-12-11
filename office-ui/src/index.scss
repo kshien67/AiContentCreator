@@ -33,8 +33,15 @@ body {
 }
 
 #phaser-container {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+
   canvas {
     display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    filter: contrast(1.04) saturate(1.06);
   }
 }
 
