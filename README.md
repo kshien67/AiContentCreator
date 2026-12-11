@@ -22,9 +22,12 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 ├── .antigravity/
 │   └── sidecar.json              # Daily 09:00 Asia/Kuala_Lumpur scheduled learning sync
 ├── agents/
+│   ├── director.py               # Agent 2 (Marcus): OpenCV + Vision EDL director (0.5s sensory rule)
+│   ├── editor.py                 # Agent 3 (Devon): FFmpeg + faster-whisper deterministic 1080x1920 renderer
 │   ├── researcher.py             # Agent 1 (Elena): yt-dlp + OpenCV + Gemini Vision research, blueprints & retrospective
 │   ├── state_manager.py          # Process-safe atomic state bus (state/office_state.json)
-│   └── studio_discussions.py     # Hybrid Gemini 2.5 Flash + local agent huddles & skill XP engine
+│   ├── studio_discussions.py     # Hybrid Gemini 2.5 Flash + local agent huddles & skill XP engine
+│   └── thumbnailer.py            # Agent 4 (Chloe): Laplacian blur filter + center 1080x1080-safe cover.jpg
 ├── comms/
 │   └── telegram_bot.py           # Two-way Telegram bot (Single Live Status Board + /creator, /idea, /scan, /series)
 ├── config/
@@ -36,6 +39,8 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 ├── core/
 │   ├── intake.py                 # Unified deduplicating intake for creators & ideas
 │   ├── jsonstore.py              # Cross-process FileLock + atomic temp-file JSON writer
+│   ├── llm_client.py             # Unified LLM router (Gemini / Ollama / LM Studio / offline) + full SKILL.md injection
+│   ├── media.py                  # FFmpeg resolution (PATH + imageio-ffmpeg) & OpenCV/audio probing
 │   ├── paths.py                  # Canonical studio paths (override via SIMMER_ROOT)
 │   ├── schemas.py                # Pydantic v2 contracts for shared JSON documents
 │   ├── settings.py               # YAML loader + SIMMER__<SECTION>__<KEY> env overrides
@@ -47,6 +52,7 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   └── analytics_log.json        # Historical 24h & 7d Reel performance records
 ├── office-ui/                    # Phaser 3 + React + MUI SkyOffice Virtual Studio (with AtmosphereFX)
 ├── scripts/
+│   ├── create_sample_project.py  # Generates synthetic 3-clip project in inbox/sample_honey_garlic_chicken/
 │   ├── generate_skyoffice_map.py # Generates the custom 46x34 5-department Tiled map.json
 │   ├── start_office.ps1          # One-command launcher for FastAPI + Virtual Office
 │   └── install_sidecar.ps1       # Installs .antigravity/sidecar.json into global Antigravity config
@@ -104,7 +110,24 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 .venv\Scripts\python.exe -m comms.telegram_bot
 ```
 
-### 4. CLI State Bus & Tests
+### 4. Production Floor — Marcus, Devon & Chloe (Phase 3)
+
+```powershell
+# Optional: generate a synthetic 3-clip cooking project in inbox/sample_honey_garlic_chicken/
+.venv\Scripts\python.exe scripts\create_sample_project.py
+
+# Step 1: Marcus creates validated workspace/<project>/edl.json
+.venv\Scripts\python.exe -m agents.director sample_honey_garlic_chicken --dry-run
+
+# Step 2: Devon validates FFmpeg plan (--dry-run) or renders output/<project>/final_reel.mp4
+.venv\Scripts\python.exe -m agents.editor sample_honey_garlic_chicken --dry-run
+.venv\Scripts\python.exe -m agents.editor sample_honey_garlic_chicken --no-whisper
+
+# Step 3: Chloe selects sharpest appetite frame & exports 1080x1080-safe output/<project>/cover.jpg
+.venv\Scripts\python.exe -m agents.thumbnailer sample_honey_garlic_chicken --dry-run
+```
+
+### 5. CLI State Bus & Tests
 
 ```powershell
 # Inspect or drive live floor state from the terminal
@@ -145,6 +168,6 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 
 - [x] **Phase 1** — Studio Scaffold, Configs, Atomic State Bus & Antigravity Sidecar
 - [x] **Phase 2** — Two-Way Telegram Bot (`comms/telegram_bot.py`) & Elena Research/Learning Engine (`agents/researcher.py`)
+- [x] **Phase 3** — Production Floor: Marcus (`agents/director.py`), Devon (`agents/editor.py`) & Chloe (`agents/thumbnailer.py`)
 - [x] **Phase 5** — SkyOffice Phaser 3 Virtual Office with Warm Lighting, Shadows & Autonomous Agent Discussions (`api_server.py` + `office-ui/`)
-- [ ] **Phase 3** — Production Floor: Marcus (Director), Devon (FFmpeg Editor) & Chloe (Art Director)
 - [ ] **Phase 4** — Maya (Pre-Flight QA Gate, R2 + IG Graph Auto-Publisher) & `orchestrator.py`

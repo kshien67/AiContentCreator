@@ -120,3 +120,53 @@ class SeriesState(_Loose):
     budget_saved_total: float = 0.0
     episodes: list[dict] = Field(default_factory=list)
     updated_at: Optional[str] = None
+
+
+# ---------------------------------------------------------------- production EDL (Phase 3)
+FramingType = Literal["overhead", "side_tripod", "closeup_handheld"]
+MotionHint = Literal["micro_zoom", "static", "cut_on_action"]
+
+
+class EdlCut(_Loose):
+    cut_index: int = Field(ge=0)
+    clip: str
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(gt=0.0)
+    framing: FramingType = "closeup_handheld"
+    motion_hint: MotionHint = "cut_on_action"
+    role: Literal["payoff_hook", "prep", "cook_action", "plating", "outro"] = "cook_action"
+    overlay_text: str = ""
+    notes: str = ""
+
+
+class ThumbnailCandidate(_Loose):
+    clip: str
+    timestamp_sec: float = Field(ge=0.0)
+    reel_timestamp_sec: Optional[float] = None
+    reason: str = ""
+
+
+class CaptionBrief(_Loose):
+    dish_title: str
+    estimated_cost: str = "RM9"
+    cook_time_min: int = 12
+    key_ingredients: list[str] = Field(default_factory=list)
+    save_trigger_cta: str = "Save this recipe for busy weeknights."
+    series_day: Optional[int] = None
+
+
+class EdlDocument(_Loose):
+    version: int = 1
+    project: str
+    template_used: str
+    idea_id_used: Optional[str] = None
+    source_type: Literal["creator_ref", "user_idea", "hybrid"] = "hybrid"
+    hook_type: str = "payoff_preview"
+    hook_text: str
+    cover_headline: str = ""
+    target_duration_sec: float = Field(ge=4.0, le=89.0)
+    avg_cut_sec: float = Field(ge=0.4, le=6.0)
+    cuts: list[EdlCut] = Field(min_length=1)
+    thumbnail_candidates: list[ThumbnailCandidate] = Field(default_factory=list)
+    caption_brief: CaptionBrief
+    created_at: Optional[str] = None

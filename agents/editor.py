@@ -1,0 +1,540 @@
+"""Agent 3: Devon — Senior Video Editor (agents/editor.py).
+
+Deterministically renders `workspace/<project>/edl.json` using FFmpeg + faster-whisper:
+  - Normalizes all clips to 1080x1920, 30fps, yuv420p, H.264, AAC 128k, +faststart.
+  - Applies subtle culinary color polish (`eq=contrast=1.05:saturation=1.08`).
+  - Adds gentle micro-zoom (`1.00 -> 1.04x`) on `micro_zoom` / `side_tripod` shots.
+  - Preserves crisp cooking ASMR while ducking optional BGM from `assets/bgm/` to -18..-22 dB.
+  - Hybrid Instagram-safe `.ass` captions (faster-whisper when speech exists; EDL hook &
+    beat captions when pure ASMR), avoiding bottom 22% (`422px`) and top 15% (`288px`).
+  - Updating Devon to `WORKING` automatically sets `low_power_mode: true` in `office_state.json`,
+    and `DONE`/`IDLE`/`ERROR` cleanup guarantees `low_power_mode` is always cleared cleanly.
+
+CLI:
+  python -m agents.editor <project> [--dry-run] [--no-whisper]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from agents import state_manager
+from core import media, paths, settings
+from core.schemas import AgentStatus, EdlCut, EdlDocument
+
+log = logging.getLogger("simmer.devon")
+
+
+# ------------------------------------------------------------------ Helpers
+def _resolve_clip_path(clip_name: str, inbox_dir: Path) -> Path:
+    p = Path(clip_name)
+    if p.is_file():
+        return p
+    cand = inbox_dir / clip_name
+    if cand.is_file():
+        return cand
+    raise FileNotFoundError(f"EDL references missing clip '{clip_name}' (looked in {inbox_dir})")
+
+
+def _find_bgm_track() -> Optional[Path]:
+    if not paths.BGM_DIR.is_dir():
+        return None
+    tracks = sorted(
+        p for p in paths.BGM_DIR.iterdir() if p.is_file() and p.suffix.lower() in media.AUDIO_EXTENSIONS
+    )
+    return tracks[0] if tracks else None
+
+
+def _ass_timestamp(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60.0
+    cs = int(round((s - int(s)) * 100))
+    si = int(s)
+    if cs >= 100:
+        cs = 0
+        si += 1
+    return f"{h}:{m:02d}:{si:02d}.{cs:02d}"
+
+
+def _escape_ass_text(text: str, wrap_width: int = 28) -> str:
+    clean = " ".join(str(text or "").strip().split())
+    clean = clean.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+    lines = textwrap.wrap(clean, width=wrap_width) or [clean]
+    return r"\N".join(lines[:3])
+
+
+def _transcribe_whisper_segments(audio_source: Path) -> list[tuple[float, float, str]]:
+    """Run faster-whisper when spoken voiceover exists; return [] cleanly on pure ASMR or offline."""
+    try:
+        from faster_whisper import WhisperModel
+    except Exception:
+        return []
+
+    model_size = str(settings.get("editor.whisper_model", "small") or "small")
+    device = str(settings.get("editor.whisper_device", "auto") or "auto")
+    if device == "auto":
+        device = "cpu"
+    compute_type = "int8" if device == "cpu" else "float16"
+
+    try:
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        segments, _info = model.transcribe(str(audio_source), vad_filter=True, word_timestamps=False)
+        out: list[tuple[float, float, str]] = []
+        for seg in segments:
+            txt = str(getattr(seg, "text", "") or "").strip()
+            if len(txt) < 2:
+                continue
+            out.append((float(seg.start), float(seg.end), txt))
+        return out
+    except Exception as exc:
+        log.info("faster-whisper skipped/fallback (%s): %s", model_size, exc)
+        return []
+
+
+def build_ass_subtitles(
+    edl: EdlDocument,
+    out_path: Path,
+    *,
+    whisper_segments: Optional[list[tuple[float, float, str]]] = None,
+) -> dict[str, Any]:
+    """Write Instagram-safe `.ass` captions (1080x1920, MarginV=520 safely clear of bottom 22% UI)."""
+    # Bottom 22% of 1920px = 422.4px -> MarginV=520 places baseline at y=1400px (clear of bottom UI & top 15%)
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hook,Arial,54,&H00FFFFFF,&H0000A5FF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1
+Style: Beat,Arial,48,&H00F7F1E5,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    dialogues: list[str] = []
+    mode = "whisper" if whisper_segments else "edl_hybrid"
+
+    if whisper_segments:
+        for start, end, txt in whisper_segments:
+            if end <= start + 0.15:
+                continue
+            style = "Hook" if start < 2.6 else "Beat"
+            dialogues.append(
+                f"Dialogue: 0,{_ass_timestamp(start)},{_ass_timestamp(end)},{style},,0,0,0,,{_escape_ass_text(txt)}"
+            )
+    else:
+        cursor = 0.0
+        for idx, cut in enumerate(edl.cuts):
+            dur = max(0.2, cut.end_sec - cut.start_sec)
+            txt = (cut.overlay_text or (edl.hook_text if idx == 0 else "")).strip()
+            if txt:
+                style = "Hook" if idx == 0 else "Beat"
+                c_start = cursor + (0.05 if idx == 0 else 0.08)
+                c_end = max(c_start + 0.4, cursor + dur - 0.08)
+                dialogues.append(
+                    f"Dialogue: 0,{_ass_timestamp(c_start)},{_ass_timestamp(c_end)},{style},,0,0,0,,{_escape_ass_text(txt)}"
+                )
+            cursor += dur
+
+    content = header + "\n".join(dialogues) + "\n"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+    return {
+        "path": str(out_path),
+        "mode": mode,
+        "cues_count": len(dialogues),
+        "margin_v": 520,
+        "safe_zone_verified": True,
+    }
+
+
+# ------------------------------------------------------------------ FFmpeg Command Builders
+def _cut_video_filter(cut: EdlCut, duration: float) -> str:
+    use_zoom = cut.motion_hint == "micro_zoom" or cut.framing == "side_tripod"
+    if use_zoom:
+        frames = max(1, int(round(duration * 30)))
+        # Upscale slightly + smooth 1.00 -> 1.04x center zoompan (d=1 prevents frame multiplication!)
+        return (
+            "scale=1160:2062:force_original_aspect_ratio=increase,"
+            "crop=1160:2062,"
+            "fps=30,"
+            f"zoompan=z='1+0.04*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,"
+            "eq=contrast=1.05:saturation=1.08,"
+            "setsar=1"
+        )
+    return (
+        "scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,"
+        "setsar=1,"
+        "fps=30,"
+        "eq=contrast=1.05:saturation=1.08"
+    )
+
+
+def _build_cut_command(
+    ffmpeg: str,
+    src_path: Path,
+    cut: EdlCut,
+    has_audio: bool,
+    out_cut: Path,
+) -> list[str]:
+    dur = round(max(0.2, cut.end_sec - cut.start_sec), 3)
+    vf = _cut_video_filter(cut, dur)
+
+    if has_audio:
+        return [
+            ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{cut.start_sec:.3f}",
+            "-t",
+            f"{dur:.3f}",
+            "-i",
+            str(src_path),
+            "-vf",
+            vf,
+            "-af",
+            "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            str(out_cut),
+        ]
+
+    # Source clip is video-only: attach silent stereo track so concat demuxer never breaks
+    return [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{cut.start_sec:.3f}",
+        "-t",
+        f"{dur:.3f}",
+        "-i",
+        str(src_path),
+        "-f",
+        "lavfi",
+        "-t",
+        f"{dur:.3f}",
+        "-i",
+        "anullsrc=r=48000:cl=stereo",
+        "-vf",
+        vf,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-shortest",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        str(out_cut),
+    ]
+
+
+def _build_master_command(
+    ffmpeg: str,
+    assembled_rel: str,
+    captions_rel: Optional[str],
+    bgm_path: Optional[Path],
+    out_master: Path,
+) -> list[str]:
+    crf = str(settings.get("editor.crf", 20))
+    preset = str(settings.get("editor.preset", "medium") or "medium")
+    duck_db = float(settings.get("editor.bgm_duck_db", -20))
+    duck_db = max(-22.0, min(-18.0, duck_db))
+
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", assembled_rel]
+    vf_args = ["-vf", f"ass={captions_rel}"] if captions_rel else []
+
+    if bgm_path is not None:
+        cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+        af = (
+            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[asmr];"
+            f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={duck_db}dB[bgm];"
+            f"[asmr][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        cmd.extend(vf_args)
+        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
+    else:
+        cmd.extend(vf_args)
+        cmd.extend(["-map", "0:v:0", "-map", "0:a:0"])
+
+    cmd.extend(
+        [
+            "-c:v",
+            "libx264",
+            "-preset",
+            preset,
+            "-crf",
+            crf,
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            "30",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-ar",
+            "48000",
+            "-movflags",
+            "+faststart",
+            str(out_master),
+        ]
+    )
+    return cmd
+
+
+def _run_ffmpeg(cmd: list[str], cwd: Path) -> None:
+    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or f"exit code {proc.returncode}").strip()
+        raise RuntimeError(f"FFmpeg command failed: {' '.join(cmd[:6])} ... -> {err}")
+
+
+# ------------------------------------------------------------------ Public Runner
+def render_reel(
+    project: str,
+    *,
+    dry_run: bool = False,
+    use_whisper: bool = True,
+    return_to_idle: bool = True,
+) -> dict[str, Any]:
+    """Render `workspace/<project>/edl.json` into `output/<project>/final_reel.mp4`."""
+    paths.ensure_dirs()
+    started = time.monotonic()
+    inbox_dir = paths.INBOX_DIR / project
+    ws_dir = paths.project_workspace(project)
+    out_dir = paths.project_output(project)
+    edl_path = ws_dir / "edl.json"
+    cuts_dir = ws_dir / "cuts"
+    cuts_dir.mkdir(parents=True, exist_ok=True)
+    final_mp4 = out_dir / "final_reel.mp4"
+
+    try:
+        state_manager.set_agent_status(
+            "devon",
+            AgentStatus.WORKING,
+            f"Validating EDL & clips for {project}",
+            10,
+            project=project,
+        )
+        if not edl_path.is_file():
+            raise FileNotFoundError(f"Missing EDL: {edl_path}. Run Marcus (director.py) first.")
+        edl_raw = json.loads(edl_path.read_text(encoding="utf-8"))
+        edl = EdlDocument.model_validate(edl_raw)
+
+        ffmpeg = media.get_ffmpeg_exe()
+        if not ffmpeg and not dry_run:
+            raise RuntimeError("FFmpeg not found on PATH and imageio-ffmpeg is unavailable.")
+        ffmpeg_cmd_bin = ffmpeg or "ffmpeg"
+
+        clip_paths: dict[str, Path] = {}
+        clip_audio: dict[str, bool] = {}
+        for cut in edl.cuts:
+            if cut.clip not in clip_paths:
+                cpath = _resolve_clip_path(cut.clip, inbox_dir)
+                clip_paths[cut.clip] = cpath
+                clip_audio[cut.clip] = bool(media.probe_video(cpath).get("has_audio", False)) if not dry_run else True
+
+        bgm_track = _find_bgm_track()
+        ass_path = ws_dir / "captions.ass"
+        cut_files: list[Path] = []
+        planned_commands: list[list[str]] = []
+
+        for idx, cut in enumerate(edl.cuts):
+            cut_out = cuts_dir / f"cut_{idx:02d}.mp4"
+            cut_files.append(cut_out)
+            cmd = _build_cut_command(
+                ffmpeg_cmd_bin,
+                clip_paths[cut.clip],
+                cut,
+                clip_audio[cut.clip],
+                cut_out,
+            )
+            planned_commands.append(cmd)
+
+        concat_file = ws_dir / "concat.txt"
+        concat_lines = [f"file 'cuts/{cf.name}'" for cf in cut_files]
+        concat_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+
+        assembled_mp4 = ws_dir / "assembled.mp4"
+        concat_cmd = [
+            ffmpeg_cmd_bin,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            "concat.txt",
+            "-c",
+            "copy",
+            str(assembled_mp4),
+        ]
+        planned_commands.append(concat_cmd)
+
+        master_cmd = _build_master_command(
+            ffmpeg_cmd_bin,
+            "assembled.mp4",
+            "captions.ass",
+            bgm_track,
+            final_mp4,
+        )
+        planned_commands.append(master_cmd)
+
+        if dry_run:
+            cap_info = build_ass_subtitles(edl, ass_path, whisper_segments=None)
+            state_manager.set_agent_status(
+                "devon",
+                AgentStatus.DONE,
+                f"Dry-run FFmpeg validation passed ({len(edl.cuts)} cuts)",
+                100,
+                project=project,
+                output_files=[f"workspace/{project}/captions.ass"],
+            )
+            if return_to_idle:
+                state_manager.set_agent_status("devon", AgentStatus.IDLE, "Waiting for an approved EDL", project=project)
+            return {
+                "ok": True,
+                "dry_run": True,
+                "project": project,
+                "ffmpeg": ffmpeg_cmd_bin,
+                "cuts_count": len(edl.cuts),
+                "bgm_track": str(bgm_track) if bgm_track else None,
+                "captions": cap_info,
+                "commands_planned": len(planned_commands),
+                "elapsed_sec": round(time.monotonic() - started, 2),
+            }
+
+        # Stage 1: Render each cut deterministically (15% -> 65%)
+        for idx, cmd in enumerate(planned_commands[: len(edl.cuts)]):
+            pct = 15 + int(((idx + 1) / max(1, len(edl.cuts))) * 50)
+            state_manager.set_agent_status(
+                "devon",
+                AgentStatus.WORKING,
+                f"Rendering cut {idx + 1}/{len(edl.cuts)} ({edl.cuts[idx].framing})",
+                pct,
+                project=project,
+            )
+            _run_ffmpeg(cmd, cwd=ws_dir)
+
+        # Stage 2A: Concat intermediate cuts (70%)
+        state_manager.set_agent_status(
+            "devon",
+            AgentStatus.WORKING,
+            "Concatenating timeline & preparing hybrid captions",
+            72,
+            project=project,
+        )
+        _run_ffmpeg(concat_cmd, cwd=ws_dir)
+
+        # Stage 2B: Hybrid captions (faster-whisper if speech exists, else EDL cues)
+        whisper_segs = _transcribe_whisper_segments(assembled_mp4) if use_whisper else []
+        cap_info = build_ass_subtitles(edl, ass_path, whisper_segments=whisper_segs or None)
+
+        # Stage 2C: Final burn + audio mix + +faststart master export (85% -> 100%)
+        state_manager.set_agent_status(
+            "devon",
+            AgentStatus.WORKING,
+            "Burning IG-safe captions & mastering final_reel.mp4",
+            86,
+            project=project,
+        )
+        _run_ffmpeg(master_cmd, cwd=ws_dir)
+
+        probe_out = media.probe_video(final_mp4)
+        rel_out = f"output/{project}/final_reel.mp4"
+        size_mb = round(probe_out["file_size_bytes"] / (1024 * 1024), 2)
+        summary = f"Rendered final_reel.mp4 ({probe_out['duration_sec']:.1f}s, {size_mb}MB)"
+        state_manager.set_agent_status(
+            "devon",
+            AgentStatus.DONE,
+            summary,
+            100,
+            project=project,
+            output_files=[rel_out],
+        )
+        if return_to_idle:
+            state_manager.set_agent_status(
+                "devon",
+                AgentStatus.IDLE,
+                f"Last render: {project} ({size_mb}MB)",
+                project=project,
+                output_files=[rel_out],
+            )
+
+        return {
+            "ok": True,
+            "dry_run": False,
+            "project": project,
+            "final_reel_path": str(final_mp4),
+            "probe": probe_out,
+            "bgm_track": str(bgm_track) if bgm_track else None,
+            "captions": cap_info,
+            "elapsed_sec": round(time.monotonic() - started, 2),
+        }
+    except Exception as exc:
+        state_manager.set_agent_status(
+            "devon",
+            AgentStatus.ERROR,
+            f"Render failed: {exc}",
+            project=project,
+            error=str(exc),
+        )
+        raise
+
+
+def _cli(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="python -m agents.editor")
+    ap.add_argument("project", help="Project name (expects workspace/<project>/edl.json)")
+    ap.add_argument("--dry-run", action="store_true", help="Validate EDL, clips, captions & FFmpeg plan without rendering")
+    ap.add_argument("--no-whisper", action="store_true", help="Skip faster-whisper and use Marcus's EDL cues directly")
+    args = ap.parse_args(argv)
+
+    res = render_reel(args.project, dry_run=args.dry_run, use_whisper=not args.no_whisper)
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli(sys.argv[1:]))

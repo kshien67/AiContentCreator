@@ -15,6 +15,7 @@ httpx>=0.27
 
 # --- production floor (Phase 3)
 faster-whisper>=1.0
+imageio-ffmpeg>=0.5       # bundled FFmpeg fallback (with libx264, aac, libass)
 opencv-python-headless>=4.9
 pillow>=10.3
 numpy>=1.26

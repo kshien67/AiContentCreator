@@ -19,6 +19,15 @@ gemini:                             # https://aistudio.google.com/apikey (free t
   model: "gemini-2.5-flash"
   vision_model: "gemini-2.5-flash"
 
+llm:                                # Unified LLM routing for all agents (Phase 2-4)
+  provider: "auto"                  # auto | gemini | ollama | lmstudio | offline
+  full_skills: true                 # Feed full bound SKILL.md playbooks (no truncation) when true
+  ollama_url: "http://127.0.0.1:11434"
+  ollama_model: "gemma3:4b"         # Supports both text + vision keyframes locally
+  lmstudio_url: "http://127.0.0.1:1234/v1"
+  lmstudio_model: "local-model"
+  timeout_sec: 90
+
 telegram:                           # @BotFather token; your numeric id from @userinfobot
   bot_token: ""
   chat_id: ""                       # only this chat may run commands
