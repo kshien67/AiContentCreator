@@ -94,6 +94,11 @@ button,
     image-rendering: pixelated;
     image-rendering: crisp-edges;
     filter: contrast(1.04) saturate(1.06);
+    cursor: grab;
+
+    &.is-dragging {
+      cursor: grabbing;
+    }
   }
 }
 

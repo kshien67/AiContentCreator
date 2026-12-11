@@ -3,6 +3,7 @@ import Player, { sittingShiftData } from './Player'
 import store from '../stores'
 import { openComputerDialog } from '../stores/ComputerStore'
 import { AgentBlueprint, AgentState, AgentStatusType } from '../types/StudioTypes'
+import { NavGrid } from '../services/NavGrid'
 
 const STATUS_COLORS: Record<AgentStatusType, { dot: number; border?: number }> = {
   IDLE: { dot: 0x4ad991 },
@@ -11,33 +12,45 @@ const STATUS_COLORS: Record<AgentStatusType, { dot: number; border?: number }> =
   ERROR: { dot: 0xff5252, border: 0xff5252 },
 }
 
-const BOARDROOM_DOOR = { x: 1136, y: 688 }
-
-// 10 well-spaced roaming destinations aligned to our enriched Central Atrium
-const ATRIUM_ROAM_SPOTS: Array<{ x: number; y: number; pose: string }> = [
-  { x: 184, y: 506, pose: 'idle_up' },    // Coffee Vending Machine
-  { x: 272, y: 494, pose: 'idle_up' },    // Watercooler
-  { x: 368, y: 512, pose: 'sit_right' },  // Left Carpet Chair 1
-  { x: 432, y: 512, pose: 'sit_left' },   // Left Carpet Chair 2
-  { x: 560, y: 512, pose: 'sit_left' },   // Mid-Left Carpet Chair
-  { x: 752, y: 512, pose: 'sit_right' },  // Parquet Lounge Left Armchair
-  { x: 912, y: 512, pose: 'sit_left' },   // Parquet Lounge Right Armchair
-  { x: 816, y: 456, pose: 'sit_down' },   // Parquet Lounge White Sofa
-  { x: 976, y: 484, pose: 'sit_right' },  // Side Espresso Chair
-  { x: 1120, y: 536, pose: 'idle_right' }, // Pool Table Lounge
+// Verified walkable chill/lounge spots across Atrium + Pantry/Rec Wing
+const ATRIUM_ROAM_SPOTS: Array<{ x: number; y: number; zone: 'atrium' | 'rec'; pose: string }> = [
+  { x: 184, y: 506, zone: 'atrium', pose: 'idle_up' },      // Coffee Vending Machine
+  { x: 272, y: 494, zone: 'atrium', pose: 'idle_up' },      // Watercooler
+  { x: 368, y: 512, zone: 'atrium', pose: 'sit_right' },    // Left Carpet Chair 1
+  { x: 432, y: 512, zone: 'atrium', pose: 'sit_left' },     // Left Carpet Chair 2
+  { x: 560, y: 512, zone: 'atrium', pose: 'sit_left' },     // Mid-Left Carpet Chair
+  { x: 752, y: 512, zone: 'atrium', pose: 'sit_right' },    // Parquet Lounge Left Armchair
+  { x: 912, y: 512, zone: 'atrium', pose: 'sit_left' },     // Parquet Lounge Right Armchair
+  { x: 816, y: 456, zone: 'atrium', pose: 'sit_down' },     // Parquet Lounge White Sofa
+  { x: 1184, y: 456, zone: 'atrium', pose: 'sit_down' },    // East Atrium Window Sofa
+  { x: 1520, y: 244, zone: 'rec', pose: 'idle_up' },        // Pantry Cooking Counter
+  { x: 1568, y: 272, zone: 'rec', pose: 'sit_left' },       // Pantry Dining Table
+  { x: 1584, y: 848, zone: 'rec', pose: 'idle_up' },        // Snooker Lounge Spectator Bench
 ]
 
 export default class AgentNPC extends Player {
   readonly blueprint: AgentBlueprint
   private waypoints: Array<{ x: number; y: number; finalPose: string }> = []
-  private locationZone: 'room' | 'atrium' | 'boardroom' = 'room'
+  private goalPoint: { x: number; y: number; finalPose: string; zone: string } | null = null
+  private onArrive?: () => void
+  private locationZone: 'room' | 'atrium' | 'boardroom' | 'rec' = 'room'
   private inHuddle = false
+  private busyActivity: string | null = null
+  private onActivityInterrupt?: () => void
+
   currentStatus: AgentStatusType = 'IDLE'
   progressPct: number | null = null
   private lastTaskSummary = ''
   private nextRoamAt = 0
   private dustTick = 0
   private speakingTimer?: number
+  private stuckMs = 0
+  private stuckRetries = 0
+  private lastPosX = 0
+  private lastPosY = 0
+  private bumpCooldownUntil = 0
+  private animLockedUntil = 0
+  private speedOverride: number | null = null
 
   constructor(scene: Phaser.Scene, blueprint: AgentBlueprint) {
     const startAtLounge = blueprint.idleRoamsToLounge
@@ -46,7 +59,9 @@ export default class AgentNPC extends Player {
 
     this.blueprint = blueprint
     this.locationZone = startAtLounge ? 'atrium' : 'room'
-    this.nextRoamAt = scene.time.now + Phaser.Math.Between(9000, 20000)
+    this.lastPosX = startPos.x
+    this.lastPosY = startPos.y
+    this.nextRoamAt = scene.time.now + Phaser.Math.Between(8000, 18000)
 
     if (blueprint.tint) {
       this.setTint(blueprint.tint)
@@ -64,7 +79,8 @@ export default class AgentNPC extends Player {
     }
 
     this.setInteractive({ useHandCursor: true })
-    this.on('pointerdown', () => {
+    this.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if ((pointer as any).wasDrag) return
       store.dispatch(
         openComputerDialog({
           computerId: blueprint.id,
@@ -74,60 +90,86 @@ export default class AgentNPC extends Player {
     })
   }
 
+  initPhysics() {
+    const body = this.body as Phaser.Physics.Arcade.Body | undefined
+    if (!body) return
+    body.setSize(16, 12)
+    body.setOffset(8, 34)
+    body.setCollideWorldBounds(true)
+    body.setBounce(0.12, 0.12)
+    body.setImmovable(true)
+  }
+
   isAvailableForHuddle(): boolean {
-    return !this.inHuddle && this.currentStatus === 'IDLE'
+    return !this.inHuddle && !this.busyActivity && this.currentStatus === 'IDLE'
+  }
+
+  isAvailableForActivity(): boolean {
+    return !this.inHuddle && !this.busyActivity && this.currentStatus === 'IDLE'
   }
 
   getOccupiedPoint(): { x: number; y: number } {
-    if (this.waypoints.length > 0) {
-      const last = this.waypoints[this.waypoints.length - 1]
-      return { x: last.x, y: last.y }
-    }
+    if (this.goalPoint) return { x: this.goalPoint.x, y: this.goalPoint.y }
     return { x: this.x, y: this.y }
   }
 
-  private routeTo(
-    destZone: 'room' | 'atrium' | 'boardroom',
+  claimActivity(activityName: string, onInterrupt?: () => void) {
+    this.busyActivity = activityName
+    this.onActivityInterrupt = onInterrupt
+  }
+
+  releaseActivity(activityName?: string) {
+    if (activityName && this.busyActivity !== activityName) return
+    this.busyActivity = null
+    this.onActivityInterrupt = undefined
+    this.speedOverride = null
+    this.nextRoamAt = this.scene.time.now + Phaser.Math.Between(10000, 20000)
+  }
+
+  interruptActivity() {
+    if (!this.busyActivity) return
+    const cb = this.onActivityInterrupt
+    this.busyActivity = null
+    this.onActivityInterrupt = undefined
+    this.speedOverride = null
+    this.onArrive = undefined
+    cb?.()
+  }
+
+  /** Walk cleanly along A* path using real Phaser Arcade Physics velocity (never walks through walls/furniture). */
+  walkTo(
+    destZone: 'room' | 'atrium' | 'boardroom' | 'rec',
     x: number,
     y: number,
-    finalPose: string
+    finalPose: string,
+    onArrive?: () => void,
+    speedPxPerSec?: number
   ) {
-    const path: Array<{ x: number; y: number; finalPose: string }> = []
-
-    // Exit current enclosed room cleanly through its doorway first
-    if (this.locationZone === 'room' && destZone !== 'room') {
-      path.push({ x: this.blueprint.doorway.x, y: this.blueprint.doorway.y, finalPose })
-      path.push({ x: this.blueprint.doorway.x, y: 515, finalPose })
-    } else if (this.locationZone === 'boardroom' && destZone !== 'boardroom') {
-      path.push({ x: BOARDROOM_DOOR.x, y: BOARDROOM_DOOR.y, finalPose })
-      path.push({ x: BOARDROOM_DOOR.x, y: 540, finalPose })
-    }
-
-    // Enter target enclosed room cleanly through its doorway
-    if (destZone === 'room' && this.locationZone !== 'room') {
-      path.push({ x: this.blueprint.doorway.x, y: 515, finalPose })
-      path.push({ x: this.blueprint.doorway.x, y: this.blueprint.doorway.y, finalPose })
-    } else if (destZone === 'boardroom' && this.locationZone !== 'boardroom') {
-      path.push({ x: BOARDROOM_DOOR.x, y: 540, finalPose })
-      path.push({ x: BOARDROOM_DOOR.x, y: BOARDROOM_DOOR.y, finalPose })
-    }
-
-    path.push({ x, y, finalPose })
+    const navGrid = (this.scene as any).navGrid as NavGrid | undefined
+    const pts = navGrid ? navGrid.findPath(this.x, this.y, x, y) : [{ x, y }]
+    this.waypoints = pts.map((pt) => ({ x: pt.x, y: pt.y, finalPose }))
+    this.goalPoint = { x, y, finalPose, zone: destZone }
+    this.onArrive = onArrive
+    this.speedOverride = speedPxPerSec ?? null
     this.locationZone = destZone
-    this.waypoints = path
+    this.stuckMs = 0
+    this.stuckRetries = 0
+    this.lastPosX = this.x
+    this.lastPosY = this.y
   }
 
   joinHuddle(
     location: 'coffee_atrium' | 'boardroom',
     spot: { x: number; y: number; facing: 'up' | 'down' | 'left' | 'right' }
   ) {
+    this.interruptActivity()
     this.inHuddle = true
     const zone = location === 'boardroom' ? 'boardroom' : 'atrium'
     const pose =
       location === 'boardroom'
         ? `${this.playerTexture}_sit_${spot.facing}`
         : `${this.playerTexture}_idle_${spot.facing}`
-    this.routeTo(zone, spot.x, spot.y, pose)
+    this.walkTo(zone, spot.x, spot.y, pose)
   }
 
   faceToward(targetX: number, targetY: number) {
@@ -159,16 +201,72 @@ export default class AgentNPC extends Player {
       const pose = this.blueprint.loungeSpot.sitDir
         ? `${this.playerTexture}_sit_${this.blueprint.loungeSpot.sitDir}`
         : `${this.playerTexture}_idle_down`
-      this.routeTo('atrium', this.blueprint.loungeSpot.x, this.blueprint.loungeSpot.y, pose)
+      this.walkTo('atrium', this.blueprint.loungeSpot.x, this.blueprint.loungeSpot.y, pose)
     } else {
-      this.routeTo(
+      this.walkTo(
         'room',
         this.blueprint.deskSeat.x,
         this.blueprint.deskSeat.y,
         `${this.playerTexture}_sit_up`
       )
     }
-    this.nextRoamAt = this.scene.time.now + Phaser.Math.Between(16000, 28000)
+    this.nextRoamAt = this.scene.time.now + Phaser.Math.Between(14000, 24000)
+  }
+
+  /** Playful 360-degree swivel-chair spin animation */
+  playSwivelSpin(onDone?: () => void) {
+    const seq = ['down', 'right', 'up', 'left', 'down', 'right', 'up']
+    this.animLockedUntil = this.scene.time.now + seq.length * 95 + 150
+    seq.forEach((dir, idx) => {
+      this.scene.time.delayedCall(idx * 95, () => {
+        if (!this.active) return
+        this.play(`${this.playerTexture}_sit_${dir}`, true)
+        if (idx === seq.length - 1) onDone?.()
+      })
+    })
+  }
+
+  /** Cartoonish comedic slip-and-tumble wobble with dizzy recovery */
+  playSlipTumble(onDone?: () => void) {
+    this.stopPhysicsVelocity()
+    this.animLockedUntil = this.scene.time.now + 1150
+    this.play(`${this.playerTexture}_idle_down`, true)
+    this.scene.tweens.add({
+      targets: this,
+      angle: { from: -24, to: 22 },
+      duration: 140,
+      yoyo: true,
+      repeat: 3,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        this.setAngle(0)
+        onDone?.()
+      },
+    })
+  }
+
+  /** Quick athletic hop for badminton smash / paper-ball fadeaway / pet celebration */
+  playQuickHop() {
+    this.scene.tweens.add({
+      targets: this,
+      scaleY: 1.08,
+      scaleX: 0.94,
+      duration: 110,
+      yoyo: true,
+      ease: 'Cubic.easeOut',
+    })
+  }
+
+  /** Polite doorway/hallway physical bump reaction between walking agents */
+  reactToBump(other: AgentNPC) {
+    const now = this.scene.time.now
+    if (now < this.bumpCooldownUntil || this.currentStatus !== 'IDLE') return
+    if (this.waypoints.length === 0 || other.waypoints.length === 0) return
+    this.bumpCooldownUntil = now + 7000
+    if (!this.bubbleText) {
+      const lines = ['Ope—excuse me!', 'Coming through!', 'Whoa, tight corner!']
+      this.updateDialogBubble(Phaser.Utils.Array.GetRandom(lines), 1800)
+    }
   }
 
   applyAgentState(state: AgentState) {
@@ -186,15 +284,16 @@ export default class AgentNPC extends Player {
       this.lastTaskSummary = state.task_summary
     }
 
-    // If an agent receives real work, pull them out of any huddle straight to their desk!
+    // Real studio work always overrides fun activities & huddles immediately
     if (status !== 'IDLE') {
+      this.interruptActivity()
       this.inHuddle = false
       this.speaking = false
       if (
         this.locationZone !== 'room' ||
-        Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 8
+        Math.hypot(this.x - this.blueprint.deskSeat.x, this.y - this.blueprint.deskSeat.y) > 10
       ) {
-        this.routeTo(
+        this.walkTo(
           'room',
           this.blueprint.deskSeat.x,
           this.blueprint.deskSeat.y,
@@ -204,20 +303,29 @@ export default class AgentNPC extends Player {
     }
   }
 
+  private stopPhysicsVelocity() {
+    const body = this.body as Phaser.Physics.Arcade.Body | undefined
+    if (body) {
+      body.setVelocity(0, 0)
+      body.setImmovable(true)
+    }
+  }
+
   preUpdate(t: number, dt: number) {
     super.preUpdate(t, dt)
 
-    // Natural autonomous roaming when IDLE and not in a huddle
+    // Natural autonomous roaming when IDLE and free
     if (
       !this.inHuddle &&
+      !this.busyActivity &&
       this.currentStatus === 'IDLE' &&
       this.waypoints.length === 0 &&
       t >= this.nextRoamAt
     ) {
-      this.nextRoamAt = t + Phaser.Math.Between(16000, 30000)
-      const goDesk = this.locationZone !== 'room' && Math.random() < 0.45
+      this.nextRoamAt = t + Phaser.Math.Between(16000, 28000)
+      const goDesk = this.locationZone !== 'room' && Math.random() < 0.35
       if (goDesk) {
-        this.routeTo(
+        this.walkTo(
           'room',
           this.blueprint.deskSeat.x,
           this.blueprint.deskSeat.y,
@@ -232,36 +340,50 @@ export default class AgentNPC extends Player {
           : ATRIUM_ROAM_SPOTS
         if (freeSpots.length > 0) {
           const spot = Phaser.Utils.Array.GetRandom(freeSpots)
-          this.routeTo('atrium', spot.x, spot.y, `${this.playerTexture}_${spot.pose}`)
+          this.walkTo(spot.zone, spot.x, spot.y, `${this.playerTexture}_${spot.pose}`)
         }
       }
     }
 
+    const body = this.body as Phaser.Physics.Arcade.Body | undefined
+
     if (this.waypoints.length > 0) {
       const target = this.waypoints[0]
-      const speed = 152
-      const step = (speed / 1000) * Math.min(dt, 100)
+      const speed = this.speedOverride ?? 154
       const dx = target.x - this.x
       const dy = target.y - this.y
       const dist = Math.hypot(dx, dy)
+      const arriveRadius = this.waypoints.length === 1 ? 7 : 10
 
-      if (dist <= step + 2) {
-        this.setPosition(target.x, target.y)
-        this.playerContainer.setPosition(target.x, target.y - 30)
+      if (dist <= arriveRadius) {
         this.waypoints.shift()
         if (this.waypoints.length === 0) {
-          this.play(target.finalPose, true)
+          this.stopPhysicsVelocity()
+          this.setPosition(target.x, target.y)
+          if (t >= this.animLockedUntil) {
+            this.play(target.finalPose, true)
+          }
+          const cb = this.onArrive
+          this.onArrive = undefined
+          this.goalPoint = null
+          this.speedOverride = null
+          cb?.()
         }
       } else {
-        const nx = this.x + (dx / dist) * step
-        const ny = this.y + (dy / dist) * step
-        this.setPosition(nx, ny)
-        this.playerContainer.setPosition(nx, ny - 30)
-
-        if (Math.abs(dx) > Math.abs(dy)) {
-          this.play(`${this.playerTexture}_run_${dx > 0 ? 'right' : 'left'}`, true)
+        if (body) {
+          body.setImmovable(false)
+          body.setVelocity((dx / dist) * speed, (dy / dist) * speed)
         } else {
-          this.play(`${this.playerTexture}_run_${dy > 0 ? 'down' : 'up'}`, true)
+          const step = (speed / 1000) * Math.min(dt, 100)
+          this.setPosition(this.x + (dx / dist) * step, this.y + (dy / dist) * step)
+        }
+
+        if (t >= this.animLockedUntil) {
+          if (Math.abs(dx) > Math.abs(dy)) {
+            this.play(`${this.playerTexture}_run_${dx > 0 ? 'right' : 'left'}`, true)
+          } else {
+            this.play(`${this.playerTexture}_run_${dy > 0 ? 'down' : 'up'}`, true)
+          }
         }
 
         if (this.dustTick <= 0) {
@@ -270,13 +392,47 @@ export default class AgentNPC extends Player {
         } else {
           this.dustTick -= 1
         }
+
+        // Real-physics stuck recovery: re-route via A* if temporarily wedged
+        this.stuckMs += dt
+        if (this.stuckMs >= 520) {
+          const moved = Math.hypot(this.x - this.lastPosX, this.y - this.lastPosY)
+          this.lastPosX = this.x
+          this.lastPosY = this.y
+          this.stuckMs = 0
+          if (moved < 4 && this.goalPoint) {
+            this.stuckRetries += 1
+            if (this.stuckRetries === 1) {
+              const navGrid = (this.scene as any).navGrid as NavGrid | undefined
+              if (navGrid) {
+                const pts = navGrid.findPath(this.x, this.y, this.goalPoint.x, this.goalPoint.y)
+                const fp = this.goalPoint.finalPose
+                this.waypoints = pts.map((pt) => ({ x: pt.x, y: pt.y, finalPose: fp }))
+              }
+            } else {
+              // Final escape: gently settle cleanly at goal so activity resumes
+              const g = this.goalPoint
+              this.waypoints = []
+              this.stopPhysicsVelocity()
+              this.setPosition(g.x, g.y)
+              this.play(g.finalPose, true)
+              const cb = this.onArrive
+              this.onArrive = undefined
+              this.goalPoint = null
+              this.speedOverride = null
+              cb?.()
+            }
+          }
+        }
       }
+    } else {
+      this.stopPhysicsVelocity()
     }
 
     const isSeated = Boolean(this.anims.currentAnim?.key.includes('_sit_'))
     this.syncShadow(isSeated)
 
-    // Y-depth sorting: keep seated agents clearly visible in front of tall chair backs
+    // Y-depth sorting so standing & seated characters layer cleanly with furniture
     this.setDepth(this.y + 4)
     if (this.anims.currentAnim) {
       const animParts = this.anims.currentAnim.key.split('_')

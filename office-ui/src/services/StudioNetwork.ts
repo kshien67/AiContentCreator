@@ -154,10 +154,9 @@ export default class StudioNetwork {
   }
 
   async addChatMessage(content: string) {
-    const playerName = store.getState().user.playerName
     store.dispatch(
       pushChatMessage({
-        author: playerName,
+        author: 'Director',
         createdAt: Date.now(),
         content,
       })

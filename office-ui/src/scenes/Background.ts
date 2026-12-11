@@ -161,8 +161,8 @@ export default class Background extends Phaser.Scene {
     this.skyTween = this.tweens.add({
       targets: this.skyState,
       ...target,
-      duration: 650,
-      ease: 'Cubic.easeInOut',
+      duration: 380,
+      ease: 'Cubic.easeOut',
       onUpdate: () => this.applySkyAlphas(),
       onComplete: () => {
         this.skyTween = undefined

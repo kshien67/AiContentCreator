@@ -12,11 +12,10 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   playerId: string
   playerTexture: string
   playerBehavior = PlayerBehavior.IDLE
-  playerContainer: Phaser.GameObjects.Container
   shadowSprite?: Phaser.GameObjects.Image
   private timeoutID?: number
 
-  // Crisp HTML/DOM Overlay metadata (rendered by WorldOverlay.tsx at native Retina DPI)
+  // Crisp HTML/DOM Overlay metadata (rendered by WorldOverlay.tsx)
   displayName = ''
   dotColorHex = '#42eacb'
   borderColorHex?: string
@@ -47,15 +46,6 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         .setScale(0.58)
         .setDepth(this.y - 6)
     }
-
-    // Keep lightweight invisible physics container for existing SkyOffice collision parity
-    this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
-    this.scene.physics.world.enable(this.playerContainer)
-    const playContainerBody = this.playerContainer.body as Phaser.Physics.Arcade.Body
-    const collisionScale = [0.5, 0.2]
-    playContainerBody
-      .setSize(this.width * collisionScale[0], this.height * collisionScale[1])
-      .setOffset(-8, this.height * (1 - collisionScale[1]) + 6)
   }
 
   private numToHex(num: number): string {

@@ -8,12 +8,10 @@ import MyLocationIcon from '@mui/icons-material/MyLocation'
 import phaserGame from './PhaserGame'
 import Game from './scenes/Game'
 import { useAppDispatch, useAppSelector } from './hooks'
-import LoginDialog from './components/LoginDialog'
 import ComputerDialog from './components/ComputerDialog'
 import WhiteboardDialog from './components/WhiteboardDialog'
 import Chat from './components/Chat'
 import HelperButtonGroup from './components/HelperButtonGroup'
-import MobileVirtualJoystick from './components/MobileVirtualJoystick'
 import WorldOverlay from './components/WorldOverlay'
 import StudioMiniMap from './components/StudioMiniMap'
 import OdometerNumber from './components/OdometerNumber'
@@ -38,10 +36,6 @@ const Backdrop = styled.div`
   height: 100%;
   width: 100%;
   pointer-events: none;
-
-  > * {
-    pointer-events: auto;
-  }
 `
 
 const TopStatusStrip = styled.header`
@@ -174,6 +168,7 @@ const StatusMeta = styled.div`
 `
 
 const ActiveHuddleBanner = styled.button`
+  pointer-events: auto;
   position: fixed;
   top: 58px;
   left: 50%;
@@ -236,7 +231,6 @@ const STATUS_DOT: Record<string, string> = {
 
 function App() {
   const dispatch = useAppDispatch()
-  const avatarDialogOpen = useAppSelector((state) => state.user.avatarDialogOpen)
   const computerDialogOpen = useAppSelector((state) => state.computer.computerDialogOpen)
   const whiteboardDialogOpen = useAppSelector((state) => state.whiteboard.whiteboardDialogOpen)
   const officeState = useAppSelector((state) => state.studio.officeState)
@@ -245,7 +239,7 @@ function App() {
   const wsConnection = useAppSelector((state) => state.studio.wsConnection)
   const focusedAgentId = useAppSelector((state) => state.user.focusedAgentId)
 
-  const modalOpen = avatarDialogOpen || computerDialogOpen || whiteboardDialogOpen
+  const modalOpen = computerDialogOpen || whiteboardDialogOpen
 
   return (
     <Backdrop>
@@ -315,14 +309,13 @@ function App() {
             <ReturnYouBtn
               type="button"
               onClick={() => {
-                studioSfx.play('tap')
                 const game = phaserGame.scene.keys.game as Game
-                game?.returnToProducer()
+                game?.releaseCameraFocus()
               }}
-              title="Return camera to Producer (You)"
+              title="Release follow lock and pan freely"
             >
               <MyLocationIcon style={{ fontSize: 13 }} />
-              <span>Back to You</span>
+              <span>Free cam</span>
             </ReturnYouBtn>
           )}
         </PillGroup>
@@ -380,17 +373,12 @@ function App() {
         </ActiveHuddleBanner>
       )}
 
-      {avatarDialogOpen ? (
-        <LoginDialog />
-      ) : computerDialogOpen ? (
+      {computerDialogOpen ? (
         <ComputerDialog />
       ) : whiteboardDialogOpen ? (
         <WhiteboardDialog />
       ) : (
-        <>
-          <Chat />
-          <MobileVirtualJoystick />
-        </>
+        <Chat />
       )}
 
       {!modalOpen && (

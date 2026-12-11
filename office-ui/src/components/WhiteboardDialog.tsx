@@ -39,6 +39,7 @@ const modalEnter = keyframes`
 `
 
 const Backdrop = styled.div`
+  pointer-events: auto;
   position: fixed;
   top: 0;
   left: 0;

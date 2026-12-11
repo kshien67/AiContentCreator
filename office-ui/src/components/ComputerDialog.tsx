@@ -53,6 +53,7 @@ const AVATAR_IMG: Record<string, string> = {
 }
 
 const Backdrop = styled.div`
+  pointer-events: auto;
   position: fixed;
   top: 0;
   left: 0;
@@ -279,10 +280,10 @@ export default function ComputerDialog() {
                 studioSfx.play('tap')
                 const game = phaserGame.scene.keys.game as Game
                 dispatch(closeComputerDialog())
-                game?.teleportToAgent(bp.id)
+                game?.panToAgent(bp.id)
               }}
             >
-              Walk to room
+              Focus camera on agent
             </Button>
 
             <Button

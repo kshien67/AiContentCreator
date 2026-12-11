@@ -325,7 +325,6 @@ export default function Chat() {
     if (val) {
       const game = phaserGame.scene.keys.game as Game
       game?.network?.addChatMessage(val)
-      game?.myPlayer?.updateDialogBubble(val)
     }
   }
 

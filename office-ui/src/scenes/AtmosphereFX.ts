@@ -165,21 +165,21 @@ export default class AtmosphereFX {
   /** Soft architectural wall-base & exterior building drop shadows for realistic depth */
   private buildShadows() {
     const g = this.scene.add.graphics().setDepth(2)
-    // Crisp architectural exterior drop shadow over the sky clouds
+    // Crisp architectural exterior drop shadow over the sky clouds (58x34 widened footprint)
     g.fillStyle(0x101424, 0.28)
-    g.fillRoundedRect(74, 46, 41 * 32, 31.4 * 32, 10)
+    g.fillRoundedRect(74, 46, 55 * 32, 31.4 * 32, 10)
 
-    // Crisp wall-base ambient occlusion bands for realistic depth without washing out contrast
+    // Crisp wall-base ambient occlusion bands for realistic depth
     const ao = this.scene.add.graphics().setDepth(8)
     ao.fillStyle(0x141016, 0.14)
-    ao.fillRect(96, 96, 40 * 32, 10)
-    ao.fillRect(96, 416, 40 * 32, 12)
-    ao.fillRect(96, 736, 40 * 32, 10)
+    ao.fillRect(96, 96, 54 * 32, 10)
+    ao.fillRect(96, 416, 54 * 32, 12)
+    ao.fillRect(96, 736, 54 * 32, 10)
   }
 
   private buildLightingLayers() {
-    // 1. Diagonal Sunbeam shafts + soft floor bounce pools from all 5 back-wall windows
-    const windowX = [10.8, 21.8, 29.8, 34.8, 39.8]
+    // 1. Diagonal Sunbeam shafts + soft floor bounce pools from all 7 back-wall windows
+    const windowX = [10.8, 21.8, 29.8, 34.8, 39.8, 46.8, 51.8]
     for (const wx of windowX) {
       const beam = this.scene.add
         .image(wx * 32 + 24, 5.2 * 32, 'fx_sunbeam')
@@ -199,24 +199,26 @@ export default class AtmosphereFX {
 
     // 2. Cozy twilight overlay for Late-Night Edit Suite mode
     this.nightShade = this.scene.add
-      .rectangle(23 * 32, 17 * 32, 42 * 32, 32 * 32, 0x172042, 1)
+      .rectangle(29.5 * 32, 17 * 32, 56 * 32, 32 * 32, 0x172042, 1)
       .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setAlpha(0)
       .setDepth(4220)
 
-    // 3. Warm golden Edison lamp pools across rooms (bright in NIGHT mode, subtle warm accent in DAY)
+    // 3. Warm golden Edison lamp pools across all wings
     const lampSpots: Array<[number, number, number]> = [
       [6.5, 6.8, 1.3],    // Elena's Research Library
       [19.5, 6.6, 1.3],   // Marcus's Screening Room
       [31.0, 6.2, 1.4],   // Devon's Primary Editing Rig
       [37.5, 6.2, 1.2],   // Devon's Render Node
+      [49.5, 6.8, 1.45],  // Test Kitchen & Pantry
       [6.8, 15.6, 1.3],   // Coffee Vending Bar
       [14.0, 17.0, 1.4],  // Left Coffee Lounge Carpet
       [25.5, 16.8, 1.55], // Central Parquet Huddle Lounge
-      [38.0, 17.0, 1.35], // Pool Table Lamp
+      [49.5, 17.2, 1.5],  // Indoor Badminton Court
       [7.5, 26.8, 1.3],   // Chloe's Design Studio
       [20.5, 26.8, 1.3],  // Maya's Growth & Ops
       [35.0, 26.8, 1.6],  // Boardroom Conference Table Lamp
+      [49.5, 26.8, 1.5],  // Snooker & Hoops Lounge
     ]
     for (const [lx, ly, sc] of lampSpots) {
       const lamp = this.scene.add
@@ -285,9 +287,9 @@ export default class AtmosphereFX {
   }
 
   private buildAmbientParticles() {
-    // 26 sunlit drifting dust motes across windows & Central Atrium
-    for (let i = 0; i < 26; i++) {
-      const bx = 130 + ((i * 197) % 1210)
+    // 30 sunlit drifting dust motes across the widened 58-tile studio
+    for (let i = 0; i < 30; i++) {
+      const bx = 130 + ((i * 223) % 1620)
       const by = 110 + ((i * 131) % 860)
       const sp = this.scene.add
         .image(bx, by, 'fx_mote')
@@ -378,8 +380,8 @@ export default class AtmosphereFX {
     this.modeTween = this.scene.tweens.add({
       targets: this.lightingState,
       ...target,
-      duration: 650,
-      ease: 'Cubic.easeInOut',
+      duration: 380,
+      ease: 'Cubic.easeOut',
       onUpdate: () => this.applyLightingFrame(this.scene.time.now / 1000),
       onComplete: () => {
         this.modeTween = undefined
@@ -556,6 +558,44 @@ export default class AtmosphereFX {
       duration: 460,
       ease: 'Cubic.easeOut',
       onComplete: () => ring.destroy(),
+    })
+  }
+
+  /** Lightweight crisp floating reaction particle for Mochi, Pantry & Rec activities */
+  spawnFloatingSymbol(
+    x: number,
+    y: number,
+    kind: 'heart' | 'zzz' | 'lightbulb' | 'sparkle' | 'flame' | 'smoke' | 'droplet'
+  ) {
+    if (this.lowPower || this.reducedMotion) return
+    const cfg: Record<typeof kind, { txt: string; col: string }> = {
+      heart: { txt: '♥', col: '#f472b6' },
+      zzz: { txt: 'Zzz', col: '#a5b4fc' },
+      lightbulb: { txt: '★', col: '#fde047' },
+      sparkle: { txt: '✦', col: '#ffd873' },
+      flame: { txt: '🔥', col: '#fb923c' },
+      smoke: { txt: '☁', col: '#9ca3af' },
+      droplet: { txt: '💧', col: '#60a5fa' },
+    }
+    const spec = cfg[kind]
+    const label = this.scene.add
+      .text(x, y, spec.txt, {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: kind === 'zzz' ? '11px' : '13px',
+        fontStyle: 'bold',
+        color: spec.col,
+      })
+      .setOrigin(0.5)
+      .setDepth(4280)
+
+    this.scene.tweens.add({
+      targets: label,
+      y: y - 26,
+      alpha: 0,
+      scale: 1.15,
+      duration: 850,
+      ease: 'Cubic.easeOut',
+      onComplete: () => label.destroy(),
     })
   }
 

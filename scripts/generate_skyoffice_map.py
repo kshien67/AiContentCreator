@@ -18,12 +18,13 @@ OUT_MAP = Path(
     r"C:\Users\FIN-PART-\.gemini\antigravity\scratch\simmer-and-cut-studio\office-ui\public\assets\map\map.json"
 )
 
-W, H = 46, 34
+W, H = 58, 34
 TILE = 32
 
 
 def main() -> None:
-    orig = json.loads(SRC_MAP.read_text(encoding="utf-8"))
+    src_path = SRC_MAP if SRC_MAP.is_file() else OUT_MAP
+    orig = json.loads(src_path.read_text(encoding="utf-8"))
     tilesets = copy.deepcopy(orig["tilesets"])
 
     ground = [[0 for _ in range(W)] for _ in range(H)]
@@ -34,23 +35,24 @@ def main() -> None:
                 ground[y][x] = gid
 
     # =========================================================================
-    # 1. BUILDING OUTER SHELL (x = 2..43, y = 1..32)
+    # 1. BUILDING OUTER SHELL (x = 2..56, y = 1..32)
     # =========================================================================
     for y in range(2, 32):
         ground[y][2] = 152   # left outer colliding wall
-        ground[y][43] = 154  # right outer colliding wall
+        ground[y][56] = 154  # right outer colliding wall
     ground[1][2] = 88
-    ground[1][43] = 90
+    ground[1][56] = 90
     ground[32][2] = 216
-    for x in range(3, 43):
+    for x in range(3, 56):
         ground[32][x] = 217  # smooth continuous bottom outer wall
-    ground[32][43] = 218
+    ground[32][56] = 218
 
     # =========================================================================
-    # 2. TOP WING: 3 CUSTOM-SIZED DEPARTMENT ROOMS (y = 1..10)
-    #    Room 1 (Elena - Research Library): x = 3..13 (11w) -> dark slate library 668
-    #    Room 2 (Marcus - Screening Room):  x = 15..25 (11w) -> warm patterned lounge 1607
-    #    Room 3 (Devon - Editing Bay):      x = 27..42 (16w) -> modern studio tile 412
+    # 2. TOP WING: 3 DEPARTMENTS + TEST KITCHEN & PANTRY (y = 1..10)
+    #    Room 1 (Elena - Research Library):  x = 3..13  -> dark slate 668
+    #    Room 2 (Marcus - Screening Room):   x = 15..25 -> warm lounge 1607
+    #    Room 3 (Devon - Editing Bay):       x = 27..42 -> studio tile 412
+    #    Room 7 (Test Kitchen & Pantry):     x = 44..55 -> bright kitchen tile 412
     # =========================================================================
     fill(3, 1, 13, 1, 594)
     fill(3, 2, 13, 2, 658)
@@ -64,6 +66,11 @@ def main() -> None:
 
     fill(27, 1, 42, 1, 722)
     fill(27, 2, 42, 2, 786)
+    ground[1][43] = 29
+    ground[2][43] = 92
+
+    fill(44, 1, 55, 1, 722)
+    fill(44, 2, 55, 2, 786)
 
     # Room 1 floor (Elena)
     fill(3, 3, 13, 10, 668)
@@ -88,30 +95,42 @@ def main() -> None:
     for y in range(4, 11):
         ground[y][27] = 411
 
+    for y in range(3, 11):
+        ground[y][43] = 92
+
+    # Test Kitchen & Pantry floor (x = 44..55)
+    fill(44, 3, 55, 10, 412)
+    ground[3][44] = 347
+    fill(45, 3, 55, 3, 348)
+    for y in range(4, 11):
+        ground[y][44] = 411
+
     # =========================================================================
-    # 3. CENTRAL ATRIUM & COFFEE BREAK PROMENADE (y = 13..20, x = 3..42)
+    # 3. CENTRAL ATRIUM & EAST BADMINTON WING (y = 13..20, x = 3..55)
     # =========================================================================
-    fill(3, 13, 42, 20, 415)
+    fill(3, 13, 55, 20, 415)
     for y in range(13, 21):
         ground[y][3] = 414
 
-    # Warm inlaid architectural rugs inside the Central Atrium (100% walkable!)
-    # 1) Coffee Lounge Carpet (x=10..17, y=15..19)
-    fill(10, 15, 17, 19, 2383)
-    # 2) Central Huddle Parquet Rug (x=22..29, y=15..19)
-    fill(22, 15, 29, 19, 1607)
-    # 3) Game & Pool Lounge Carpet (x=35..41, y=15..19)
-    fill(35, 15, 41, 19, 2383)
+    # Warm inlaid architectural rugs inside the Atrium & East Badminton Hall
+    fill(10, 15, 17, 19, 2383)   # Coffee Lounge Carpet
+    fill(22, 15, 29, 19, 1607)   # Central Huddle Parquet Rug
+    fill(45, 15, 53, 19, 1607)   # Indoor Badminton Court Floor
 
-    top_doors = {8, 9, 19, 20, 33, 34}
-    for x in range(3, 43):
+    top_doors = {8, 9, 19, 20, 33, 34, 49, 50}
+    for x in range(3, 56):
         if x in top_doors:
-            ground[11][x] = 668 if x < 14 else (1607 if x < 26 else 412)
+            if x < 14:
+                ground[11][x] = 668
+            elif x < 26:
+                ground[11][x] = 1607
+            else:
+                ground[11][x] = 412
             ground[12][x] = 415
             ground[13][x] = 352
         else:
             ground[11][x] = 0
-            if x in (14, 26):
+            if x in (14, 26, 43):
                 ground[11][x] = 92
                 ground[12][x] = 724
                 ground[13][x] = 351
@@ -121,7 +140,7 @@ def main() -> None:
             elif (x + 1) in top_doors:
                 ground[12][x] = 787
                 ground[13][x] = 351
-            elif x in (5, 6, 11, 12, 16, 17, 22, 23, 29, 30, 31, 37, 38, 39, 40):
+            elif x in (5, 6, 11, 12, 16, 17, 22, 23, 29, 30, 31, 37, 38, 39, 40, 46, 47, 52, 53):
                 ground[12][x] = 793
                 ground[13][x] = 351
             else:
@@ -130,10 +149,7 @@ def main() -> None:
     ground[13][3] = 350
 
     # =========================================================================
-    # 4. BOTTOM WING: 2 DEPARTMENT ROOMS + BRIEFING BOARDROOM (y = 21..31)
-    #    Room 4 (Chloe - Design Studio):     x = 3..14  (12w) -> dark studio 668
-    #    Room 5 (Maya - Growth & Ops):       x = 16..27 (12w) -> bright tile 412
-    #    Room 6 (Briefing & QA Boardroom):   x = 29..42 (14w) -> warm carpet 2383
+    # 4. BOTTOM WING: CHLOE, MAYA, BOARDROOM & SNOOKER LOUNGE (y = 21..31)
     # =========================================================================
     fill(3, 23, 14, 31, 668)
     ground[23][3] = 603
@@ -156,14 +172,26 @@ def main() -> None:
     fill(29, 23, 42, 31, 2383)
     fill(29, 23, 42, 23, 2319)
 
-    bot_doors = {8, 9, 21, 22, 35, 36}
-    for x in range(3, 43):
+    for y in range(22, 32):
+        ground[y][43] = 92
+
+    # Snooker & Hoops Lounge floor (x = 44..55)
+    fill(44, 23, 55, 31, 2383)
+    fill(44, 23, 55, 23, 2319)
+
+    bot_doors = {8, 9, 21, 22, 35, 36, 49, 50}
+    for x in range(3, 56):
         if x in bot_doors:
             ground[21][x] = 415
-            ground[22][x] = 668 if x < 15 else (412 if x < 28 else 2382)
+            if x < 15:
+                ground[22][x] = 668
+            elif x < 28:
+                ground[22][x] = 412
+            else:
+                ground[22][x] = 2382
             if x >= 29:
                 ground[23][x] = 2320
-        elif x in (15, 28):
+        elif x in (15, 28, 43):
             ground[21][x] = 0
             ground[22][x] = 92
         elif x >= 29:
@@ -233,16 +261,16 @@ def main() -> None:
         next_obj_id += 1
 
     # ---- A. WALL CAPS ON 'Wall' OBJECTGROUP ----
-    for x in range(3, 43):
-        if x in top_doors or x in (14, 26):
+    for x in range(3, 56):
+        if x in top_doors or x in (14, 26, 43):
             continue
         gid = 723 if (x + 1) in top_doors else (721 if (x - 1) in top_doors else 722)
         add_obj("Wall", gid, x, 12)
 
-    for x in range(3, 43):
+    for x in range(3, 56):
         if x in bot_doors:
             continue
-        if x in (15, 28):
+        if x in (15, 28, 43):
             add_obj("Wall", 149, x, 22)
         elif x >= 29:
             gid = 929 if (x - 1) in bot_doors else (931 if (x + 1) in bot_doors else 930)
@@ -302,10 +330,10 @@ def main() -> None:
         add_obj("GenericObjects", 4147, tx + 1, ty + 1)
 
     def stamp_wood_table(tx: int, ty: int) -> None:
-        """Warm wood coffee/side table (2x2 tiles)."""
-        add_obj("Objects", 2918, tx, ty)
+        """Warm wood coffee/side table (2x2 tiles, all solid)."""
+        add_obj("ObjectsOnCollide", 2918, tx, ty)
         add_obj("ObjectsOnCollide", 2919, tx + 1, ty)
-        add_obj("Objects", 2934, tx, ty + 1)
+        add_obj("ObjectsOnCollide", 2934, tx, ty + 1)
         add_obj("ObjectsOnCollide", 2935, tx + 1, ty + 1)
 
     # =========================================================================
@@ -394,18 +422,31 @@ def main() -> None:
     stamp_potted_plant(22, 14)
     stamp_potted_plant(29, 14)
 
-    # Side Espresso Table + Cozy Bench near Pool Lounge
+    # Side Espresso Table + East Atrium Lounge Chairs (Badminton entrance keeps East clear!)
     stamp_wood_table(31, 15)
     add_obj("Chair", 2574, 30, 16, w=32, h=64, props={"direction": "right"})
+    add_obj("Chair", 2580, 36, 15, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2581, 37, 15, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2582, 38, 15, w=32, h=64, props={"direction": "down"})
 
-    # 3) Pool / Game Lounge (on warm carpet x=35..41, y=15..19)
-    pool_tiles = [
-        (5092, 0, 0), (5093, 1, 0), (5094, 2, 0), (5095, 3, 0),
-        (5108, 0, 1), (5109, 1, 1), (5110, 2, 1), (5111, 3, 1), (5105, 1, 1),
-        (5124, 0, 2), (5125, 1, 2), (5126, 2, 2), (5127, 3, 2),
-    ]
-    for gid, dx, dy in pool_tiles:
-        add_obj("Basement", gid, 36 + dx, 16 + dy)
+    # =========================================================================
+    # TEST KITCHEN & PANTRY (Top-East, x = 44..55, y = 3..10)
+    # =========================================================================
+    stamp_window(46, 2)
+    stamp_window(51, 2)
+    # 6-tile Solid Kitchenette Prep Counter (x = 46..51, y = 5..6)
+    for cx in range(46, 52):
+        top_gid = 3017 if cx == 46 else (3019 if cx == 51 else 3018)
+        bot_gid = 3033 if cx == 46 else (3035 if cx == 51 else 3034)
+        add_obj("ObjectsOnCollide", top_gid, cx, 5)
+        add_obj("ObjectsOnCollide", bot_gid, cx, 6)
+    # Pantry Taste-Test Table + Facing Chairs (left side, leaving center aisle clear)
+    stamp_wood_table(45, 8)
+    add_obj("Chair", 2574, 44, 9, w=32, h=64, props={"direction": "right"})
+    add_obj("Chair", 2573, 47, 9, w=32, h=64, props={"direction": "left"})
+    stamp_watercooler(54, 4)
+    stamp_potted_plant(44, 7)
+    stamp_potted_plant(54, 8)
 
     # =========================================================================
     # ROOM 4: CHLOE — DESIGN STUDIO (Bottom-Left, x = 3..14, y = 23..31)
@@ -466,6 +507,24 @@ def main() -> None:
     add_obj("Chair", 2563, 39, 28, w=32, h=64, props={"direction": "left"})
     stamp_potted_plant(41, 29)
     stamp_storage_rack(39, 23)
+
+    # =========================================================================
+    # ROOM 8: SNOOKER & HOOPS LOUNGE (Bottom-East, x = 44..55, y = 23..31)
+    # =========================================================================
+    pool_tiles = [
+        (5092, 0, 0), (5093, 1, 0), (5094, 2, 0), (5095, 3, 0),
+        (5108, 0, 1), (5109, 1, 1), (5110, 2, 1), (5111, 3, 1), (5105, 1, 1),
+        (5124, 0, 2), (5125, 1, 2), (5126, 2, 2), (5127, 3, 2),
+    ]
+    for gid, dx, dy in pool_tiles:
+        add_obj("Basement", gid, 47 + dx, 25 + dy)
+    stamp_storage_rack(44, 23)
+    add_obj("Whiteboard", 4687, 52, 23, w=64, h=64, name="recreation_scoreboard")
+    add_obj("Chair", 2580, 48, 29, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2581, 49, 29, w=32, h=64, props={"direction": "down"})
+    add_obj("Chair", 2582, 50, 29, w=32, h=64, props={"direction": "down"})
+    stamp_potted_plant(44, 28)
+    stamp_potted_plant(54, 28)
 
     # =========================================================================
     # 6. ASSEMBLE FINAL TILED JSON

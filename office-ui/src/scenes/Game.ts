@@ -1,20 +1,25 @@
 import Phaser from 'phaser'
 import { createCharacterAnims } from '../anims/CharacterAnims'
-import Item from '../items/Item'
 import Chair from '../items/Chair'
 import Computer from '../items/Computer'
 import Whiteboard from '../items/Whiteboard'
 import VendingMachine from '../items/VendingMachine'
-import '../characters/MyPlayer'
-import MyPlayer from '../characters/MyPlayer'
 import AgentNPC from '../characters/AgentNPC'
-import PlayerSelector from '../characters/PlayerSelector'
+import StudioCat from '../characters/StudioCat'
 import AtmosphereFX from './AtmosphereFX'
 import StudioNetwork, { HUDDLE_STARTED, STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
-import { overlayBridge, OverlayActor, OverlayComputerBadge, OverlayRoomPlaque, OverlayToast, OverlayWorldActor } from '../services/OverlayBridge'
+import { NavGrid } from '../services/NavGrid'
+import StudioActivities, { StudioActivityKind } from '../services/StudioActivities'
+import {
+  overlayBridge,
+  OverlayActor,
+  OverlayComputerBadge,
+  OverlayRoomPlaque,
+  OverlayToast,
+  OverlayWorldActor,
+} from '../services/OverlayBridge'
 import { studioSfx } from '../services/StudioSfx'
 import { BackgroundMode } from '../types/BackgroundMode'
-import { PlayerBehavior } from '../types/PlayerBehavior'
 import store from '../stores'
 import { pushChatMessage, pushSystemMessage, setFocused, setShowChat } from '../stores/ChatStore'
 import { setActiveHuddle } from '../stores/StudioStore'
@@ -30,55 +35,105 @@ import {
   OfficeStateDoc,
 } from '../types/StudioTypes'
 
+export const MAP_TILES_W = 58
+export const MAP_TILES_H = 34
+export const MAP_PX_W = MAP_TILES_W * 32
+export const MAP_PX_H = MAP_TILES_H * 32
+
 const ROOM_PLAQUES = [
   { id: 'elena', label: 'Research Library', department: 'Elena', tx: 8.5, ty: 9.85 },
   { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 19.5, ty: 9.85 },
   { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 9.85 },
+  { id: 'pantry', label: 'Test Kitchen & Pantry', department: 'Rec Wing', tx: 49.5, ty: 9.85 },
+  { id: 'badminton', label: 'Badminton Court', department: 'East Rec', tx: 49.0, ty: 14.15 },
   { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 19.85 },
   { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 19.85 },
   { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 33.2, ty: 19.85 },
+  { id: 'snooker', label: 'Snooker & Hoops', department: 'Rec Wing', tx: 49.5, ty: 19.85 },
 ]
 
-// Spacious meeting spots (>= 86px apart) so agents & nameplates never collide!
+// Spacious meeting spots (>= 86px apart) so agents & nameplates never collide
 const HUDDLE_SPOTS: Record<
   'coffee_atrium' | 'boardroom',
   Array<{ x: number; y: number; facing: 'up' | 'down' | 'left' | 'right' }>
 > = {
   coffee_atrium: [
-    { x: 752, y: 512, facing: 'right' }, // Parquet Lounge Left Armchair
-    { x: 912, y: 512, facing: 'left' },  // Parquet Lounge Right Armchair
-    { x: 816, y: 456, facing: 'down' },  // Parquet Lounge Sofa
-    { x: 816, y: 584, facing: 'up' },    // South Lounge Promenade
+    { x: 752, y: 512, facing: 'right' },
+    { x: 912, y: 512, facing: 'left' },
+    { x: 816, y: 456, facing: 'down' },
+    { x: 816, y: 584, facing: 'up' },
   ],
   boardroom: [
-    { x: 1072, y: 812, facing: 'down' }, // Conference chair top-left
-    { x: 1136, y: 812, facing: 'down' }, // Conference chair top-center
-    { x: 1104, y: 904, facing: 'up' },   // Conference chair bottom-center
-    { x: 1200, y: 812, facing: 'down' }, // Conference chair top-right
+    { x: 1072, y: 812, facing: 'down' },
+    { x: 1136, y: 812, facing: 'down' },
+    { x: 1104, y: 904, facing: 'up' },
+    { x: 1200, y: 812, facing: 'down' },
   ],
 }
 
 export default class Game extends Phaser.Scene {
   network!: StudioNetwork
   atmosphere!: AtmosphereFX
+  navGrid!: NavGrid
+  activities!: StudioActivities
+  cat!: StudioCat
+
   private cursors!: NavKeys
-  private keyE!: Phaser.Input.Keyboard.Key
-  private keyR!: Phaser.Input.Keyboard.Key
   private map!: Phaser.Tilemaps.Tilemap
-  myPlayer!: MyPlayer
-  private playerSelector!: PlayerSelector
   private agentMap = new Map<AgentId, AgentNPC>()
+  private agentGroup!: Phaser.Physics.Arcade.Group
   private agentComputers = new Map<AgentId, Computer>()
+
   private huddlePlaying = false
   private huddleTimers: Phaser.Time.TimerEvent[] = []
   private autoHuddleTimer?: Phaser.Time.TimerEvent
   private prevStatuses = new Map<AgentId, AgentStatusType>()
   private followingAgent: AgentId | null = null
-  private cameraDetached = false
   private lastOverlayEmit = 0
+
+  // Smooth click-and-drag observer camera state
+  private isPointerDown = false
+  private dragStartX = 0
+  private dragStartY = 0
+  private dragLastX = 0
+  private dragLastY = 0
+  private panVelX = 0
+  private panVelY = 0
 
   constructor() {
     super('game')
+  }
+
+  /** Extrude 32x32 FloorAndGround tiles with 1px border clamping to prevent WebGL subpixel seam lines. */
+  private createExtrudedTileset(srcKey: string, outKey: string, tileSize = 32): string {
+    if (this.textures.exists(outKey)) return outKey
+    const srcImg = this.textures.get(srcKey).getSourceImage() as HTMLImageElement | HTMLCanvasElement
+    const cols = Math.floor(srcImg.width / tileSize)
+    const rows = Math.floor(srcImg.height / tileSize)
+    const stride = tileSize + 2
+    const tex = this.textures.createCanvas(outKey, cols * stride, rows * stride)
+    if (!tex) return srcKey
+    const ctx = tex.getContext()
+    ctx.imageSmoothingEnabled = false
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const sx = c * tileSize
+        const sy = r * tileSize
+        const dx = c * stride + 1
+        const dy = r * stride + 1
+        ctx.drawImage(srcImg, sx, sy, tileSize, tileSize, dx, dy, tileSize, tileSize)
+        ctx.drawImage(srcImg, sx, sy, 1, tileSize, dx - 1, dy, 1, tileSize)
+        ctx.drawImage(srcImg, sx + tileSize - 1, sy, 1, tileSize, dx + tileSize, dy, 1, tileSize)
+        ctx.drawImage(srcImg, sx, sy, tileSize, 1, dx, dy - 1, tileSize, 1)
+        ctx.drawImage(srcImg, sx, sy + tileSize - 1, tileSize, 1, dx, dy + tileSize, tileSize, 1)
+        ctx.drawImage(srcImg, sx, sy, 1, 1, dx - 1, dy - 1, 1, 1)
+        ctx.drawImage(srcImg, sx + tileSize - 1, sy, 1, 1, dx + tileSize, dy - 1, 1, 1)
+        ctx.drawImage(srcImg, sx, sy + tileSize - 1, 1, 1, dx - 1, dy + tileSize, 1, 1)
+        ctx.drawImage(srcImg, sx + tileSize - 1, sy + tileSize - 1, 1, 1, dx + tileSize, dy + tileSize, 1, 1)
+      }
+    }
+    tex.refresh()
+    return outKey
   }
 
   registerKeys() {
@@ -87,8 +142,6 @@ export default class Game extends Phaser.Scene {
       ...(this.input.keyboard.addKeys('W,S,A,D') as Keyboard),
     }
 
-    this.keyE = this.input.keyboard.addKey('E')
-    this.keyR = this.input.keyboard.addKey('R')
     this.input.keyboard.disableGlobalCapture()
     this.input.keyboard.on('keydown-ENTER', () => {
       store.dispatch(setShowChat(true))
@@ -113,46 +166,48 @@ export default class Game extends Phaser.Scene {
 
   create(data: { network: StudioNetwork }) {
     this.network = data.network
+    this.physics.world.setBounds(0, 0, MAP_PX_W, MAP_PX_H)
 
     createCharacterAnims(this.anims)
 
     this.map = this.make.tilemap({ key: 'tilemap' })
-    const FloorAndGround = this.map.addTilesetImage('FloorAndGround', 'tiles_wall')
+    const extrudedKey = this.createExtrudedTileset('tiles_wall', 'tiles_wall_extruded', 32)
+    const FloorAndGround = this.map.addTilesetImage('FloorAndGround', extrudedKey, 32, 32, 1, 2)
+
+    // Opaque charcoal architectural slab beneath building floorplate guarantees zero sky bleed
+    this.add.rectangle(29 * 32, 17 * 32, 54 * 32, 31 * 32, 0x3b3734).setDepth(-1)
 
     const groundLayer = this.map.createLayer('Ground', FloorAndGround)
     groundLayer.setCollisionByProperty({ collides: true })
 
-    // Initialize golden-hour daylight & warm-lamp night lighting BEFORE characters so contact shadows exist
+    // Build A* Navigation Grid strictly from Tiled wall + solid furniture footprints
+    this.navGrid = new NavGrid(this.map, groundLayer)
+
+    // Initialize 3-Mood Cinematic Lighting & VFX
     const initialMode = store.getState().user.backgroundMode
     this.atmosphere = new AtmosphereFX(this, initialMode)
-
-    // Spawn Producer (You) in the open sunlit Central Promenade between the lounge rugs
-    const userState = store.getState().user
-    this.myPlayer = this.add.myPlayer(
-      640,
-      560,
-      userState.playerTexture,
-      this.network.mySessionId
-    )
-    this.myPlayer.setPlayerName(userState.playerName)
-    this.playerSelector = new PlayerSelector(this, 640, 560, 16, 16)
 
     // Interactive Chairs
     const chairs = this.physics.add.staticGroup({ classType: Chair })
     const chairLayer = this.map.getObjectLayer('Chair')
-    chairLayer.objects.forEach((chairObj) => {
+    chairLayer?.objects.forEach((chairObj) => {
       const item = this.addObjectFromTiled(chairs, chairObj, 'chairs', 'chair') as Chair
       if (chairObj.properties?.length) {
         item.itemDirection = chairObj.properties[0].value
       }
     })
 
-    // Interactive Computers
+    // Interactive Computers (lower floor footprint collider so agents don't walk through desks)
     const computers = this.physics.add.staticGroup({ classType: Computer })
     const computerLayer = this.map.getObjectLayer('Computer')
-    computerLayer.objects.forEach((obj, i) => {
+    computerLayer?.objects.forEach((obj, i) => {
       const item = this.addObjectFromTiled(computers, obj, 'computers', 'computer') as Computer
       item.setDepth(item.y + item.height * 0.27)
+      const body = item.body as Phaser.Physics.Arcade.StaticBody | undefined
+      if (body) {
+        body.setSize(item.width - 10, item.height * 0.42).setOffset(5, item.height * 0.58)
+        item.refreshBody()
+      }
       const id = obj.name || `${i}`
       item.id = id
       if (obj.name && obj.name in AGENT_BLUEPRINTS) {
@@ -165,7 +220,7 @@ export default class Game extends Phaser.Scene {
     // Interactive Whiteboards
     const whiteboards = this.physics.add.staticGroup({ classType: Whiteboard })
     const whiteboardLayer = this.map.getObjectLayer('Whiteboard')
-    whiteboardLayer.objects.forEach((obj, i) => {
+    whiteboardLayer?.objects.forEach((obj, i) => {
       const item = this.addObjectFromTiled(
         whiteboards,
         obj,
@@ -176,49 +231,68 @@ export default class Game extends Phaser.Scene {
       item.boardRole = obj.name
     })
 
-    // Interactive Vending Machine
+    // Interactive Vending Machine (lower floor footprint collider)
     const vendingMachines = this.physics.add.staticGroup({ classType: VendingMachine })
     const vendingMachineLayer = this.map.getObjectLayer('VendingMachine')
-    vendingMachineLayer.objects.forEach((obj) => {
-      this.addObjectFromTiled(vendingMachines, obj, 'vendingmachines', 'vendingmachine')
+    vendingMachineLayer?.objects.forEach((obj) => {
+      const vm = this.addObjectFromTiled(vendingMachines, obj, 'vendingmachines', 'vendingmachine')
+      const body = vm.body as Phaser.Physics.Arcade.StaticBody | undefined
+      if (body) {
+        body.setSize(vm.width - 8, vm.height * 0.42).setOffset(4, vm.height * 0.58)
+        vm.refreshBody()
+      }
     })
 
-    // Architectural Walls & Furniture Layers
+    // Architectural Walls & Solid Furniture Groups
     this.addGroupFromTiled('Wall', 'tiles_wall', 'FloorAndGround', false)
     this.addGroupFromTiled('Objects', 'office', 'Modern_Office_Black_Shadow', false)
-    this.addGroupFromTiled('ObjectsOnCollide', 'office', 'Modern_Office_Black_Shadow', true)
+    const objectsCollide = this.addGroupFromTiled('ObjectsOnCollide', 'office', 'Modern_Office_Black_Shadow', true)
     this.addGroupFromTiled('GenericObjects', 'generic', 'Generic', false)
-    this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
-    this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
+    const genericCollide = this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
+    const basementCollide = this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
 
-    // Spawn all 5 AI Agents
+    // Spawn all 5 AI Agents with real Phaser Arcade Physics bodies
+    this.agentGroup = this.physics.add.group()
     for (const id of AGENT_ORDER) {
       const npc = new AgentNPC(this, AGENT_BLUEPRINTS[id])
       this.add.existing(npc)
+      this.agentGroup.add(npc)
+      npc.initPhysics()
       this.agentMap.set(id, npc)
     }
 
-    // Camera follow + crisp scroll-wheel zoom (snapped to clean 0.05 increments for sharper pixel art)
-    this.cameras.main.setRoundPixels(true)
-    this.cameras.main.zoom = 1.45
-    this.cameras.main.startFollow(this.myPlayer, true, 0.12, 0.12)
-    this.input.on('wheel', (_pointer: any, _gameObjects: any, _dx: number, dy: number) => {
-      const raw = Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.001, 0.65, 2.25)
-      const snapped = Math.round(raw * 20) / 20
-      this.cameras.main.setZoom(snapped)
+    // Spawn Mochi the Studio Cat
+    this.cat = new StudioCat(this, this.navGrid)
+
+    // Real Arcade Physics colliders against walls, solid furniture, and teammates
+    const solidObstacles = [
+      groundLayer,
+      objectsCollide,
+      genericCollide,
+      basementCollide,
+      computers,
+      vendingMachines,
+    ].filter(Boolean) as Phaser.GameObjects.GameObject[]
+
+    solidObstacles.forEach((obs) => {
+      this.physics.add.collider(this.agentGroup, obs)
+      this.physics.add.collider(this.cat, obs)
+    })
+    this.physics.add.collider(this.agentGroup, this.agentGroup, (a, b) => {
+      ;(a as AgentNPC).reactToBump?.(b as AgentNPC)
+      ;(b as AgentNPC).reactToBump?.(a as AgentNPC)
     })
 
-    this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], groundLayer)
-    this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], vendingMachines)
+    // Spawn Rec & Pantry Props + 15 Autonomous / Clickable Activities
+    this.activities = new StudioActivities(this, this.agentMap, this.cat)
 
-    this.physics.add.overlap(
-      this.playerSelector,
-      [chairs, computers, whiteboards, vendingMachines],
-      this.handleItemSelectorOverlap,
-      undefined,
-      this
-    )
+    // Observer Camera Setup: Smooth Click-and-Drag + Scroll Zoom toward Pointer
+    const cam = this.cameras.main
+    cam.setRoundPixels(true)
+    cam.setZoom(1.15)
+    cam.centerOn(860, 520)
 
+    this.setupObserverCameraControls()
     this.registerKeys()
 
     // Subscribe to live state + agent huddle triggers
@@ -226,32 +300,108 @@ export default class Game extends Phaser.Scene {
     phaserEvents.on(STUDIO_STATE_UPDATED, this.applyOfficeState, this)
     phaserEvents.on(HUDDLE_STARTED, this.playHuddleChoreography, this)
 
-    // Autonomous Periodic Studio Huddles: every 38s when agents are IDLE & not encoding FFmpeg!
-    // Also runs a welcoming first brainstorm huddle 14s after opening the office so the floor comes alive!
-    this.time.delayedCall(14000, () => this.maybeStartAutoHuddle())
+    // Periodic Autonomous Team Huddles every 40s when idle & not encoding FFmpeg
+    this.time.delayedCall(18000, () => this.maybeStartAutoHuddle())
     this.autoHuddleTimer = this.time.addEvent({
-      delay: 38000,
+      delay: 40000,
       loop: true,
       callback: () => this.maybeStartAutoHuddle(),
+    })
+  }
+
+  private clampCameraScroll(cam: Phaser.Cameras.Scene2D.Camera) {
+    const viewW = cam.width / cam.zoom
+    const viewH = cam.height / cam.zoom
+    const minX = -160
+    const maxX = Math.max(minX, MAP_PX_W + 160 - viewW)
+    const minY = -140
+    const maxY = Math.max(minY, MAP_PX_H + 140 - viewH)
+    cam.scrollX = Phaser.Math.Clamp(cam.scrollX, minX, maxX)
+    cam.scrollY = Phaser.Math.Clamp(cam.scrollY, minY, maxY)
+  }
+
+  private setupObserverCameraControls() {
+    const canvas = this.game.canvas
+    const cam = this.cameras.main
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.button !== 0) return
+      ;(pointer as any).wasDrag = false
+      this.isPointerDown = true
+      this.dragStartX = pointer.x
+      this.dragStartY = pointer.y
+      this.dragLastX = pointer.x
+      this.dragLastY = pointer.y
+      this.panVelX = 0
+      this.panVelY = 0
+    })
+
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!this.isPointerDown) return
+      const totalDist = Math.hypot(pointer.x - this.dragStartX, pointer.y - this.dragStartY)
+      if (totalDist > 6) {
+        ;(pointer as any).wasDrag = true
+        canvas?.classList.add('is-dragging')
+        if (this.followingAgent) {
+          this.releaseCameraFocus(true)
+        }
+      }
+      const dx = pointer.x - this.dragLastX
+      const dy = pointer.y - this.dragLastY
+      this.dragLastX = pointer.x
+      this.dragLastY = pointer.y
+
+      if ((pointer as any).wasDrag) {
+        const moveX = dx / cam.zoom
+        const moveY = dy / cam.zoom
+        cam.scrollX -= moveX
+        cam.scrollY -= moveY
+        this.clampCameraScroll(cam)
+        this.panVelX = moveX
+        this.panVelY = moveY
+      }
+    })
+
+    const endDrag = () => {
+      this.isPointerDown = false
+      canvas?.classList.remove('is-dragging')
+    }
+    this.input.on('pointerup', endDrag)
+    this.input.on('pointerout', endDrag)
+
+    this.input.on('wheel', (pointer: Phaser.Input.Pointer, _gos: any, _dx: number, dy: number) => {
+      const oldZoom = cam.zoom
+      const raw = Phaser.Math.Clamp(oldZoom - dy * 0.0009, 0.55, 2.25)
+      const nextZoom = Math.round(raw * 20) / 20
+      if (nextZoom === oldZoom) return
+      const worldBefore = cam.getWorldPoint(pointer.x, pointer.y)
+      cam.setZoom(nextZoom)
+      const worldAfter = cam.getWorldPoint(pointer.x, pointer.y)
+      cam.scrollX += worldBefore.x - worldAfter.x
+      cam.scrollY += worldBefore.y - worldAfter.y
+      this.clampCameraScroll(cam)
     })
   }
 
   private maybeStartAutoHuddle() {
     if (this.huddlePlaying) return
     const st = store.getState().studio.officeState
-    if (st.low_power_mode) return // Never distract resources while Devon encodes FFmpeg!
+    if (st.low_power_mode) return
     const idleAgents = AGENT_ORDER.filter((id) => this.agentMap.get(id)?.isAvailableForHuddle())
     if (idleAgents.length < 2) return
     this.network.triggerHuddle()
   }
 
-  /**
-   * Choreographs 2-3 AI agents walking together to the Coffee Atrium or Boardroom,
-   * facing each other, exchanging alternating speech bubbles + Studio Chat lines,
-   * and celebrating newly learned ideas & skills with rising golden pixel toasts!
-   */
+  triggerFunActivity(kind?: StudioActivityKind): boolean {
+    if (!this.activities) return false
+    if (!kind) {
+      this.activities.maybeRunRandomActivity()
+      return true
+    }
+    return this.activities.triggerActivity(kind, true)
+  }
+
   private playHuddleChoreography(huddle: HuddleRecord) {
-    // Cancel any previous huddle timers cleanly
     this.huddleTimers.forEach((tm) => tm.remove(false))
     this.huddleTimers = []
 
@@ -276,7 +426,6 @@ export default class Game extends Phaser.Scene {
       })
     )
 
-    // 1. Walk each participating agent to their facing seat/spot in the huddle zone
     const spots = HUDDLE_SPOTS[huddle.location] || HUDDLE_SPOTS.coffee_atrium
     huddle.participants.forEach((aid, idx) => {
       const npc = this.agentMap.get(aid)
@@ -284,15 +433,13 @@ export default class Game extends Phaser.Scene {
       npc?.joinHuddle(huddle.location, spot)
     })
 
-    // 2. After ~3.2s walk-in, play out each conversational turn every 3.4s
-    const walkInMs = 3200
+    const walkInMs = 3400
     const turnIntervalMs = 3400
 
     huddle.turns.forEach((turn, i) => {
       const tm = this.time.delayedCall(walkInMs + i * turnIntervalMs, () => {
         const speakerNpc = this.agentMap.get(turn.speaker)
         if (!speakerNpc) return
-        // Teammates turn toward the active speaker!
         huddle.participants.forEach((pid) => {
           if (pid !== turn.speaker) {
             this.agentMap.get(pid)?.faceToward(speakerNpc.x, speakerNpc.y)
@@ -310,7 +457,6 @@ export default class Game extends Phaser.Scene {
       this.huddleTimers.push(tm)
     })
 
-    // 3. Finale celebration: float golden Skill-Up & +IDEA toasts above the agents!
     const finaleDelay = walkInMs + huddle.turns.length * turnIntervalMs + 600
     const finaleTimer = this.time.delayedCall(finaleDelay, () => {
       huddle.skills_gained.forEach((sg, idx) => {
@@ -348,7 +494,6 @@ export default class Game extends Phaser.Scene {
     })
     this.huddleTimers.push(finaleTimer)
 
-    // 4. Disband huddle cleanly 3.5s after celebration
     const endTimer = this.time.delayedCall(finaleDelay + 3500, () => {
       huddle.participants.forEach((aid) => {
         this.agentMap.get(aid)?.leaveHuddle()
@@ -364,11 +509,7 @@ export default class Game extends Phaser.Scene {
     this.atmosphere?.setMode(mode)
   }
 
-  /** Personal-space occupancy check so roaming agents never sit or stand on top of each other */
   isSpotOccupied(x: number, y: number, excludeAgentId: string, minDist = 72): boolean {
-    if (this.myPlayer && Math.hypot(this.myPlayer.x - x, this.myPlayer.y - y) < 56) {
-      return true
-    }
     for (const [id, npc] of this.agentMap.entries()) {
       if (id === excludeAgentId) continue
       const dest = npc.getOccupiedPoint()
@@ -412,30 +553,32 @@ export default class Game extends Phaser.Scene {
 
     const actors: OverlayActor[] = []
     const worldActors: OverlayWorldActor[] = []
-    if (this.myPlayer) {
-      const pos = project(this.myPlayer.x, this.myPlayer.y - 28)
+
+    if (this.cat) {
+      const cPos = project(this.cat.x, this.cat.y - 18)
       worldActors.push({
-        id: this.myPlayer.playerId,
-        name: this.myPlayer.displayName || 'Producer (You)',
-        x: this.myPlayer.x,
-        y: this.myPlayer.y,
-        color: '#f5ba68',
-        isPlayer: true,
-        status: 'PLAYER',
+        id: 'mochi',
+        name: 'Mochi',
+        x: this.cat.x,
+        y: this.cat.y,
+        color: '#f59e0b',
+        isPlayer: false,
+        status: 'IDLE',
       })
-      actors.push({
-        id: this.myPlayer.playerId,
-        name: this.myPlayer.displayName || 'Producer (You)',
-        isPlayer: true,
-        status: 'PLAYER',
-        progressPct: null,
-        speaking: false,
-        dotColor: this.myPlayer.dotColorHex,
-        borderColor: this.myPlayer.borderColorHex,
-        bubbleText: this.myPlayer.bubbleText,
-        bubbleWarm: this.myPlayer.bubbleWarm,
-        ...pos,
-      })
+      if (this.cat.bubbleText) {
+        actors.push({
+          id: 'cat_mochi',
+          name: 'Mochi',
+          isPlayer: false,
+          status: 'IDLE',
+          progressPct: null,
+          speaking: false,
+          dotColor: '#f59e0b',
+          bubbleText: this.cat.bubbleText,
+          bubbleWarm: true,
+          ...cPos,
+        })
+      }
     }
 
     for (const id of AGENT_ORDER) {
@@ -465,15 +608,6 @@ export default class Game extends Phaser.Scene {
         bubbleWarm: npc.bubbleWarm,
         ...pos,
       })
-    }
-
-    const rawPrompt = overlayBridge.getPrompt()
-    let prompt = null
-    if (rawPrompt) {
-      const pPos = project(rawPrompt.wx, rawPrompt.wy)
-      if (pPos.visible) {
-        prompt = { sx: pPos.sx, sy: pPos.sy, text: rawPrompt.text }
-      }
     }
 
     const badges: OverlayComputerBadge[] = []
@@ -508,7 +642,7 @@ export default class Game extends Phaser.Scene {
       rooms,
       actors,
       worldActors,
-      prompt,
+      prompt: null,
       badges,
       toasts,
     })
@@ -516,6 +650,9 @@ export default class Game extends Phaser.Scene {
 
   private applyOfficeState(doc: OfficeStateDoc) {
     if (!doc?.agents) return
+    if (doc.low_power_mode) {
+      this.activities?.interruptAll()
+    }
     for (let i = 0; i < AGENT_ORDER.length; i++) {
       const id = AGENT_ORDER[i]
       const ag = doc.agents[id]
@@ -577,26 +714,19 @@ export default class Game extends Phaser.Scene {
     this.agentMap.get(agentId)?.updateDialogBubble(text)
   }
 
-  teleportToAgent(agentId: AgentId) {
-    const bp = AGENT_BLUEPRINTS[agentId]
-    if (!bp || !this.myPlayer) return
-    this.myPlayer.teleportTo(bp.doorway.x, bp.doorway.y)
-    this.returnToProducer()
-    this.cameras.main.setZoom(Math.max(this.cameras.main.zoom, 1.35))
-  }
-
   panToAgent(agentId: AgentId) {
     const npc = this.agentMap.get(agentId)
     const cam = this.cameras.main
     if (!npc || !cam) return
     this.followingAgent = agentId
-    this.cameraDetached = true
+    this.panVelX = 0
+    this.panVelY = 0
     store.dispatch(setFocusedAgentId(agentId))
     cam.stopFollow()
-    if (cam.zoom < 1.25) {
-      cam.zoomTo(1.35, 320, 'Cubic.easeOut')
+    if (cam.zoom < 1.2) {
+      cam.zoomTo(1.3, 300, 'Cubic.easeOut')
     }
-    cam.pan(npc.x, npc.y, 440, 'Cubic.easeOut', true, (_c, progress) => {
+    cam.pan(npc.x, npc.y, 420, 'Cubic.easeOut', true, (_c, progress) => {
       if (progress === 1 && this.followingAgent === agentId) {
         cam.startFollow(npc, true, 0.1, 0.1)
       }
@@ -608,44 +738,40 @@ export default class Game extends Phaser.Scene {
     const cam = this.cameras.main
     if (!cam) return
     this.followingAgent = null
-    this.cameraDetached = true
+    this.panVelX = 0
+    this.panVelY = 0
     store.dispatch(setFocusedAgentId(null))
     cam.stopFollow()
-    if (cam.zoom < 1.1) {
-      cam.zoomTo(1.25, 320, 'Cubic.easeOut')
+    if (cam.zoom < 1.05) {
+      cam.zoomTo(1.18, 300, 'Cubic.easeOut')
     }
-    cam.pan(wx, wy, 440, 'Cubic.easeOut', true)
+    cam.pan(wx, wy, 420, 'Cubic.easeOut', true)
     this.atmosphere?.spawnFocusRing(wx, wy)
   }
 
-  returnToProducer() {
+  releaseCameraFocus(silent = false) {
     const cam = this.cameras.main
-    if (!cam || !this.myPlayer) return
+    if (!cam) return
     this.followingAgent = null
-    this.cameraDetached = false
+    cam.stopFollow()
     store.dispatch(setFocusedAgentId(null))
-    cam.startFollow(this.myPlayer, true, 0.12, 0.12)
-    this.atmosphere?.spawnFocusRing(this.myPlayer.x, this.myPlayer.y + 12)
+    if (!silent) {
+      studioSfx.play('tap')
+    }
+  }
+
+  centerStudio() {
+    this.panToWorld(860, 520)
   }
 
   fitEntireStudio() {
     const w = this.cameras.main.width
     const h = this.cameras.main.height
-    const fitZoom = Math.min(w / (46 * 32), h / (34 * 32))
-    const snapped = Math.round(Phaser.Math.Clamp(fitZoom, 0.65, 1.5) * 20) / 20
+    const fitZoom = Math.min(w / MAP_PX_W, h / MAP_PX_H)
+    const snapped = Math.round(Phaser.Math.Clamp(fitZoom, 0.55, 1.5) * 20) / 20
+    this.releaseCameraFocus(true)
     this.cameras.main.setZoom(snapped)
-  }
-
-  private handleItemSelectorOverlap(playerSelector: any, selectionItem: any) {
-    const currentItem = playerSelector.selectedItem as Item
-    if (currentItem) {
-      if (currentItem === selectionItem || currentItem.depth >= selectionItem.depth) {
-        return
-      }
-      if (this.myPlayer.playerBehavior !== PlayerBehavior.SITTING) currentItem.clearDialogBox()
-    }
-    playerSelector.selectedItem = selectionItem
-    selectionItem.onOverlapDialog()
+    this.cameras.main.pan(MAP_PX_W * 0.5, MAP_PX_H * 0.5, 360, 'Cubic.easeOut', true)
   }
 
   private addObjectFromTiled(
@@ -667,10 +793,10 @@ export default class Game extends Phaser.Scene {
     key: string,
     tilesetName: string,
     collidable: boolean
-  ) {
+  ): Phaser.Physics.Arcade.StaticGroup | null {
     const group = this.physics.add.staticGroup()
     const objectLayer = this.map.getObjectLayer(objectLayerName)
-    if (!objectLayer) return
+    if (!objectLayer) return null
     objectLayer.objects.forEach((object) => {
       const actualX = object.x! + object.width! * 0.5
       const actualY = object.y! - object.height! * 0.5
@@ -678,31 +804,43 @@ export default class Game extends Phaser.Scene {
         .get(actualX, actualY, key, object.gid! - this.map.getTileset(tilesetName).firstgid)
         .setDepth(actualY)
     })
-    if (this.myPlayer && collidable) {
-      this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], group)
-    }
+    return collidable ? group : null
   }
 
   update(t: number, dt: number) {
-    if (this.myPlayer && this.network) {
-      const k = this.cursors
-      if (
-        this.cameraDetached &&
-        k &&
-        (k.left?.isDown ||
-          k.right?.isDown ||
-          k.up?.isDown ||
-          k.down?.isDown ||
-          k.A?.isDown ||
-          k.D?.isDown ||
-          k.W?.isDown ||
-          k.S?.isDown)
-      ) {
-        this.returnToProducer()
+    const cam = this.cameras.main
+    const keyEnabled = this.input?.keyboard?.enabled !== false
+
+    // Smooth Arrow / WASD free camera pan when focused away from chat
+    if (keyEnabled && this.cursors) {
+      const step = (360 / cam.zoom) * (Math.min(dt, 50) / 1000)
+      let kx = 0
+      let ky = 0
+      if (this.cursors.left?.isDown || this.cursors.A?.isDown) kx -= 1
+      if (this.cursors.right?.isDown || this.cursors.D?.isDown) kx += 1
+      if (this.cursors.up?.isDown || this.cursors.W?.isDown) ky -= 1
+      if (this.cursors.down?.isDown || this.cursors.S?.isDown) ky += 1
+      if (kx !== 0 || ky !== 0) {
+        if (this.followingAgent) this.releaseCameraFocus(true)
+        cam.scrollX += kx * step
+        cam.scrollY += ky * step
+        this.clampCameraScroll(cam)
       }
-      this.playerSelector.update(this.myPlayer, this.cursors)
-      this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
     }
+
+    // Smooth inertia coasting after releasing pointer drag
+    if (!this.isPointerDown && (Math.abs(this.panVelX) > 0.15 || Math.abs(this.panVelY) > 0.15)) {
+      cam.scrollX -= this.panVelX
+      cam.scrollY -= this.panVelY
+      this.clampCameraScroll(cam)
+      const decay = Math.pow(0.89, Math.min(dt, 50) / 16.6)
+      this.panVelX *= decay
+      this.panVelY *= decay
+    } else if (!this.isPointerDown) {
+      this.panVelX = 0
+      this.panVelY = 0
+    }
+
     this.atmosphere?.update(t, dt)
     const lowPower = store.getState().studio.officeState.low_power_mode
     const minInterval = lowPower ? 66 : 33

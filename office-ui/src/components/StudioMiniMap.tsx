@@ -2,16 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import MapIcon from '@mui/icons-material/Map'
 import CloseIcon from '@mui/icons-material/Close'
-import MyLocationIcon from '@mui/icons-material/MyLocation'
+import CenterFocusWeakIcon from '@mui/icons-material/CenterFocusWeak'
 
 import phaserGame from '../PhaserGame'
-import Game from '../scenes/Game'
+import Game, { MAP_PX_H, MAP_PX_W } from '../scenes/Game'
 import { overlayBridge, OverlayWorldActor } from '../services/OverlayBridge'
 import { studioSfx } from '../services/StudioSfx'
 import { useAppSelector } from '../hooks'
-
-const MAP_W = 1472
-const MAP_H = 1088
 
 interface RoomRect {
   id: string
@@ -28,11 +25,14 @@ interface RoomRect {
 const MINI_ROOMS: RoomRect[] = [
   { id: 'elena', label: 'Elena', x: 64, y: 64, w: 384, h: 288, cx: 256, cy: 230, accent: '#5b8def' },
   { id: 'marcus', label: 'Marcus', x: 454, y: 64, w: 384, h: 288, cx: 646, cy: 230, accent: '#f2994a' },
-  { id: 'devon', label: 'Devon', x: 844, y: 64, w: 564, h: 288, cx: 1088, cy: 220, accent: '#42eacb' },
-  { id: 'atrium', label: 'Coffee Atrium', x: 64, y: 362, w: 1344, h: 312, cx: 780, cy: 512, accent: '#e59b3e' },
+  { id: 'devon', label: 'Devon', x: 844, y: 64, w: 540, h: 288, cx: 1088, cy: 220, accent: '#42eacb' },
+  { id: 'pantry', label: 'Pantry', x: 1396, y: 64, w: 396, h: 288, cx: 1568, cy: 220, accent: '#fbbf24' },
+  { id: 'atrium', label: 'Coffee Atrium', x: 64, y: 362, w: 1320, h: 312, cx: 740, cy: 512, accent: '#e59b3e' },
+  { id: 'badminton', label: 'Badminton', x: 1396, y: 362, w: 396, h: 312, cx: 1568, cy: 544, accent: '#60a5fa' },
   { id: 'chloe', label: 'Chloe', x: 64, y: 684, w: 384, h: 332, cx: 256, cy: 848, accent: '#f472b6' },
   { id: 'maya', label: 'Maya', x: 454, y: 684, w: 400, h: 332, cx: 654, cy: 848, accent: '#6fcf97' },
-  { id: 'boardroom', label: 'Boardroom', x: 860, y: 684, w: 548, h: 332, cx: 1136, cy: 848, accent: '#bfa67a' },
+  { id: 'boardroom', label: 'Boardroom', x: 860, y: 684, w: 524, h: 332, cx: 1120, cy: 848, accent: '#bfa67a' },
+  { id: 'snooker', label: 'Snooker', x: 1396, y: 684, w: 396, h: 332, cx: 1568, cy: 848, accent: '#34d399' },
 ]
 
 const MiniMapWrap = styled.div`
@@ -48,7 +48,7 @@ const MiniMapWrap = styled.div`
 `
 
 const RadarCard = styled.div<{ $open: boolean }>`
-  width: 224px;
+  width: 248px;
   padding: 9px 10px 10px;
   border-radius: 14px;
   background: var(--studio-surface-glass-strong);
@@ -190,16 +190,16 @@ export default function StudioMiniMap() {
               onClick={() => {
                 studioSfx.play('tap')
                 const game = phaserGame.scene.keys.game as Game
-                game?.returnToProducer()
+                game?.centerStudio()
               }}
-              title="Center camera back on Producer"
+              title="Center camera on Atrium"
               style={{
                 borderColor: focusedAgentId ? 'var(--studio-accent)' : undefined,
                 color: focusedAgentId ? 'var(--studio-accent-bright)' : undefined,
               }}
             >
-              <MyLocationIcon style={{ fontSize: 12 }} />
-              <span>You</span>
+              <CenterFocusWeakIcon style={{ fontSize: 12 }} />
+              <span>Center</span>
             </SmallActionBtn>
             <SmallActionBtn
               type="button"
@@ -216,9 +216,9 @@ export default function StudioMiniMap() {
         </RadarHeader>
 
         <svg
-          viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-          width="202"
-          height="149"
+          viewBox={`0 0 ${MAP_PX_W} ${MAP_PX_H}`}
+          width="226"
+          height="133"
           style={{
             display: 'block',
             borderRadius: 9,
@@ -240,14 +240,18 @@ export default function StudioMiniMap() {
                 width={r.w}
                 height={r.h}
                 rx={18}
-                fill={r.id === 'atrium' ? 'rgba(229, 155, 62, 0.08)' : 'rgba(247, 241, 229, 0.05)'}
+                fill={
+                  r.id === 'atrium' || r.id === 'badminton'
+                    ? 'rgba(229, 155, 62, 0.08)'
+                    : 'rgba(247, 241, 229, 0.05)'
+                }
                 stroke={r.accent}
-                strokeOpacity={0.42}
-                strokeWidth={8}
+                strokeOpacity={0.44}
+                strokeWidth={9}
               />
               <text
-                x={r.cx}
-                y={r.y + 76}
+                x={r.x + r.w * 0.5}
+                y={r.y + 82}
                 textAnchor="middle"
                 fill="#bfb4a4"
                 fontSize={52}
@@ -263,45 +267,29 @@ export default function StudioMiniMap() {
           <rect
             x={Math.max(0, camRect.x)}
             y={Math.max(0, camRect.y)}
-            width={Math.min(MAP_W, Math.max(80, camRect.w))}
-            height={Math.min(MAP_H, Math.max(80, camRect.h))}
+            width={Math.min(MAP_PX_W, Math.max(80, camRect.w))}
+            height={Math.min(MAP_PX_H, Math.max(80, camRect.h))}
             rx={14}
             fill="rgba(245, 186, 104, 0.06)"
             stroke="#f5ba68"
-            strokeWidth={10}
-            strokeDasharray="24 14"
+            strokeWidth={11}
+            strokeDasharray="26 14"
             pointerEvents="none"
           />
 
-          {/* Live Agents + Producer Dots */}
-          {actors.map((a) =>
-            a.isPlayer ? (
-              <rect
-                key={a.id}
-                x={a.x - 24}
-                y={a.y - 24}
-                width={48}
-                height={48}
-                rx={10}
-                transform={`rotate(45 ${Math.round(a.x)} ${Math.round(a.y)})`}
-                fill="#f5ba68"
-                stroke="#151210"
-                strokeWidth={8}
-                pointerEvents="none"
-              />
-            ) : (
-              <circle
-                key={a.id}
-                cx={a.x}
-                cy={a.y}
-                r={a.status === 'WORKING' ? 32 : 24}
-                fill={a.color}
-                stroke="#151210"
-                strokeWidth={8}
-                pointerEvents="none"
-              />
-            )
-          )}
+          {/* Live Agents + Mochi Cat */}
+          {actors.map((a) => (
+            <circle
+              key={a.id}
+              cx={a.x}
+              cy={a.y}
+              r={a.id === 'mochi' ? 18 : a.status === 'WORKING' ? 34 : 26}
+              fill={a.color}
+              stroke="#151210"
+              strokeWidth={8}
+              pointerEvents="none"
+            />
+          ))}
         </svg>
       </RadarCard>
 
