@@ -11,6 +11,7 @@ fills in id/platform/status/etc. for such entries.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Optional
 from urllib.parse import urlparse
@@ -29,6 +30,57 @@ _PLATFORM_HOSTS = {
 
 
 _DOMAIN_LIKE = re.compile(r"^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(/|$)", re.I)
+_ALLOWED_SHORT_PREFIXES = ("ig:", "instagram:", "tt:", "tiktok:", "yt:", "youtube:")
+
+MAX_CREATOR_LEN = 512
+MAX_NOTE_LEN = 500
+MAX_CONCEPT_LEN = 500
+MAX_IDEA_NOTES_LEN = 2000
+
+
+def _is_blocked_host(host: str) -> bool:
+    h = (host or "").strip().lower().rstrip(".")
+    if not h or h in {"localhost", "localhost.localdomain"} or h.endswith((".local", ".internal")):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def validate_creator_target(handle_or_url: str) -> str:
+    """Validate creator handle/URL against bad schemes, CLI flags, and local/SSRF targets."""
+    raw = str(handle_or_url or "").strip()
+    if not raw:
+        raise ValueError("Creator URL/handle is empty")
+    if len(raw) > MAX_CREATOR_LEN:
+        raise ValueError(f"Creator URL/handle exceeds {MAX_CREATOR_LEN} characters")
+    if any(ch in raw for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Creator URL/handle contains invalid control characters")
+    if raw.startswith("-"):
+        raise ValueError("Creator URL/handle cannot start with '-'")
+    if "://" in raw:
+        parsed = urlparse(raw)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise ValueError(f"Unsupported creator URL scheme: {parsed.scheme!r}")
+    elif ":" in raw and not raw.lower().startswith(_ALLOWED_SHORT_PREFIXES):
+        raise ValueError("Unsupported creator URL scheme; use http(s) or a social handle")
+
+    u = _as_url(raw)
+    if u is not None:
+        if u.scheme.lower() not in {"http", "https"}:
+            raise ValueError(f"Unsupported creator URL scheme: {u.scheme!r}")
+        if _is_blocked_host(u.hostname or ""):
+            raise ValueError(f"Blocked internal or loopback host in creator URL: {u.hostname!r}")
+    return raw
 
 
 def _as_url(s: str):
@@ -85,9 +137,10 @@ def _next_id(prefix: str, existing: list[str]) -> str:
 def add_creator(handle_or_url: str, focus_note: str = "", added_via: str = "local") -> tuple[dict, bool]:
     """Add a reference creator. Returns (entry, created). Re-adding an existing
     creator re-activates it and updates the note instead of duplicating."""
-    handle_or_url = handle_or_url.strip()
-    if not handle_or_url:
-        raise ValueError("Creator URL/handle is empty")
+    handle_or_url = validate_creator_target(handle_or_url)
+    focus_note = (focus_note or "").strip()
+    if len(focus_note) > MAX_NOTE_LEN:
+        raise ValueError(f"Creator focus_note exceeds {MAX_NOTE_LEN} characters")
     key = canonical_key(handle_or_url)
     with locked_json(paths.CREATORS_FILE, {"version": 1, "creators": []}) as doc:
         doc.setdefault("creators", [])
@@ -147,9 +200,14 @@ def categorize_idea(concept: str) -> str:
 
 def add_idea(concept: str, notes: str = "", category: Optional[str] = None,
              added_via: str = "local") -> dict:
-    concept = concept.strip()
+    concept = (concept or "").strip()
+    notes = (notes or "").strip()
     if not concept:
         raise ValueError("Idea concept is empty")
+    if len(concept) > MAX_CONCEPT_LEN:
+        raise ValueError(f"Idea concept exceeds {MAX_CONCEPT_LEN} characters")
+    if len(notes) > MAX_IDEA_NOTES_LEN:
+        raise ValueError(f"Idea notes exceed {MAX_IDEA_NOTES_LEN} characters")
     cost = _cost_pattern().search(concept)
     with locked_json(paths.IDEAS_FILE, {"version": 1, "ideas": []}) as doc:
         doc.setdefault("ideas", [])
@@ -190,6 +248,7 @@ def normalize_all() -> dict:
                 fixed = True
             if not c.get("handle_or_url"):
                 raise ValueError(f"creators_watchlist.json: entry without handle_or_url: {c}")
+            c["handle_or_url"] = validate_creator_target(c["handle_or_url"])
             key = canonical_key(c["handle_or_url"])
             if key in seen:
                 items.remove(c)

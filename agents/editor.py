@@ -34,13 +34,7 @@ log = logging.getLogger("simmer.devon")
 
 # ------------------------------------------------------------------ Helpers
 def _resolve_clip_path(clip_name: str, inbox_dir: Path) -> Path:
-    p = Path(clip_name)
-    if p.is_file():
-        return p
-    cand = inbox_dir / clip_name
-    if cand.is_file():
-        return cand
-    raise FileNotFoundError(f"EDL references missing clip '{clip_name}' (looked in {inbox_dir})")
+    return paths.resolve_inbox_clip(clip_name, inbox_dir)
 
 
 def _find_bgm_track() -> Optional[Path]:
@@ -321,8 +315,11 @@ def _build_master_command(
     return cmd
 
 
-def _run_ffmpeg(cmd: list[str], cwd: Path) -> None:
-    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+def _run_ffmpeg(cmd: list[str], cwd: Path, *, timeout_sec: int = 300) -> None:
+    try:
+        proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout_sec)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"FFmpeg command timed out after {timeout_sec}s: {' '.join(cmd[:6])}") from exc
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or f"exit code {proc.returncode}").strip()
         raise RuntimeError(f"FFmpeg command failed: {' '.join(cmd[:6])} ... -> {err}")
@@ -339,7 +336,7 @@ def render_reel(
     """Render `workspace/<project>/edl.json` into `output/<project>/final_reel.mp4`."""
     paths.ensure_dirs()
     started = time.monotonic()
-    inbox_dir = paths.INBOX_DIR / project
+    inbox_dir = paths.project_inbox(project)
     ws_dir = paths.project_workspace(project)
     out_dir = paths.project_output(project)
     edl_path = ws_dir / "edl.json"

@@ -10,6 +10,7 @@ while another process has the target open, so it is retried.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -42,7 +43,7 @@ def read_json(path: Path, default: Any = None) -> Any:
             with open(path, "r", encoding="utf-8") as f:
                 return json.load(f)
         except FileNotFoundError:
-            return default
+            return copy.deepcopy(default)
         except PermissionError:
             time.sleep(0.05 * (attempt + 1))
         except json.JSONDecodeError as e:
@@ -88,6 +89,6 @@ def locked_json(path: Path, default: Any = None) -> Iterator[Any]:
     with _lock_for(path):
         data = read_json(path, default)
         if data is None:
-            data = {} if default is None else default
+            data = {} if default is None else copy.deepcopy(default)
         yield data
         _atomic_write(path, data)

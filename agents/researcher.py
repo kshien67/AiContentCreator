@@ -133,9 +133,12 @@ def extract_keyframes(video_path: Path, out_dir: Path, max_frames: int = 8) -> l
 
 # ------------------------------------------------------------------ yt-dlp discovery
 def _creator_target_url(creator: dict[str, Any]) -> str:
-    raw = str(creator.get("handle_or_url", "")).strip()
+    raw = intake.validate_creator_target(str(creator.get("handle_or_url", "")))
     if "://" in raw:
         return raw
+    u = intake._as_url(raw)
+    if u is not None:
+        return intake.validate_creator_target(u.geturl())
     plat = creator.get("platform", "instagram")
     handle = re.sub(r"^(ig|instagram|tt|tiktok|yt|youtube):", "", raw, flags=re.I).lstrip("@")
     if plat == "tiktok":

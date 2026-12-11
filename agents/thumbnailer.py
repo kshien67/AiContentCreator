@@ -112,10 +112,13 @@ def _extract_candidates(
     offsets = (-0.30, -0.15, 0.0, 0.15, 0.30)
 
     for c_idx, cand in enumerate(candidates):
-        clip_p = Path(cand.clip)
-        raw_clip = clip_p if clip_p.is_file() else (inbox_dir / cand.clip)
+        raw_clip: Optional[Path] = None
+        try:
+            raw_clip = paths.resolve_inbox_clip(cand.clip, inbox_dir)
+        except FileNotFoundError:
+            raw_clip = None
         # Prefer the clean raw source clip (no burned captions) whenever present
-        if raw_clip.is_file():
+        if raw_clip is not None and raw_clip.is_file():
             video_src = raw_clip
             base_t = float(cand.timestamp_sec)
         elif use_final and cand.reel_timestamp_sec is not None:
@@ -302,7 +305,7 @@ def create_cover(
     """Select the #1 crisp appetite-appeal frame and render `output/<project>/cover.jpg`."""
     paths.ensure_dirs()
     started = time.monotonic()
-    inbox_dir = paths.INBOX_DIR / project
+    inbox_dir = paths.project_inbox(project)
     ws_dir = paths.project_workspace(project)
     out_dir = paths.project_output(project)
     edl_path = ws_dir / "edl.json"

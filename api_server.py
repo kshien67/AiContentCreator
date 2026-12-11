@@ -41,8 +41,8 @@ app.add_middleware(
 
 # ------------------------------------------------------------------ request models
 class CreatorIn(BaseModel):
-    handle_or_url: str = Field(..., min_length=1)
-    focus_note: str = ""
+    handle_or_url: str = Field(..., min_length=1, max_length=512)
+    focus_note: str = Field("", max_length=500)
     added_via: Literal["local", "telegram", "office"] = "office"
 
 
@@ -51,14 +51,14 @@ class CreatorStatusIn(BaseModel):
 
 
 class IdeaIn(BaseModel):
-    concept: str = Field(..., min_length=1)
-    notes: str = ""
+    concept: str = Field(..., min_length=1, max_length=500)
+    notes: str = Field("", max_length=2000)
     category: Optional[Literal["quick_meal", "budget", "series_story"]] = None
     added_via: Literal["local", "telegram", "office", "agent_huddle"] = "office"
 
 
 class HuddleIn(BaseModel):
-    topic: Optional[str] = None
+    topic: Optional[str] = Field(None, max_length=300)
     participants: Optional[list[str]] = None
     location: Optional[Literal["coffee_atrium", "boardroom"]] = None
 
@@ -70,11 +70,14 @@ class ScanIn(BaseModel):
 
 class AgentStatusIn(BaseModel):
     status: Literal["IDLE", "WORKING", "DONE", "ERROR"]
-    task_summary: str = Field(..., min_length=1)
-    progress_pct: Optional[float] = None
-    project: Optional[str] = None
+    task_summary: str = Field(..., min_length=1, max_length=500)
+    progress_pct: Optional[float] = Field(None, ge=0.0, le=100.0)
+    project: Optional[str] = Field(None, max_length=120)
     output_files: Optional[list[str]] = None
-    error: Optional[str] = None
+    error: Optional[str] = Field(None, max_length=1000)
+
+
+_scan_lock = asyncio.Lock()
 
 
 # ------------------------------------------------------------------ health & state
@@ -209,11 +212,18 @@ def get_agent_skills() -> dict:
 @app.post("/api/huddle")
 def trigger_agent_huddle(body: Optional[HuddleIn] = None) -> dict:
     req = body or HuddleIn()
-    record = studio_discussions.run_huddle(
-        topic=req.topic,
-        participants=req.participants,
-        location=req.location,
-    )
+    if req.participants is not None:
+        unknown = [p for p in req.participants if p not in state_manager.AGENT_IDS]
+        if unknown:
+            raise HTTPException(status_code=400, detail=f"Unknown huddle participants: {unknown}")
+    try:
+        record = studio_discussions.run_huddle(
+            topic=req.topic,
+            participants=req.participants,
+            location=req.location,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "huddle": record,
         "skills": studio_discussions.get_skills_doc(),
@@ -231,11 +241,14 @@ def get_hook_library() -> dict:
 @app.post("/api/scan")
 async def trigger_elena_scan(body: Optional[ScanIn] = None) -> dict:
     req = body or ScanIn()
-    result = await asyncio.to_thread(
-        researcher.run_scan,
-        dry_run=req.dry_run,
-        include_retrospective=req.include_retrospective,
-    )
+    if _scan_lock.locked():
+        raise HTTPException(status_code=409, detail="Elena scan is already in progress.")
+    async with _scan_lock:
+        result = await asyncio.to_thread(
+            researcher.run_scan,
+            dry_run=req.dry_run,
+            include_retrospective=req.include_retrospective,
+        )
     return {
         "scan": result,
         "state": state_manager.get_state(),

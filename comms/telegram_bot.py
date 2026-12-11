@@ -124,6 +124,15 @@ def format_work_completion_caption(
     return "\n".join(parts)
 
 
+def _clamp_telegram_text(text: str, max_len: int = 4000) -> str:
+    """Ensure outbound Telegram messages remain safely under the 4,096-char API limit."""
+    s = str(text or "")
+    if len(s) <= max_len:
+        return s
+    suffix = "\n... (truncated)"
+    return s[: max(0, max_len - len(suffix))].rstrip() + suffix
+
+
 def format_daily_learning_report(
     *,
     metrics_24h: Optional[dict[str, Any]] = None,
@@ -357,7 +366,7 @@ async def send_daily_learning_report(
         top_reel=top_reel,
         scan_result=scan_result,
     )
-    await client.send_message(chat_id=cid, text=text)
+    await client.send_message(chat_id=cid, text=_clamp_telegram_text(text))
     return True
 
 
@@ -372,7 +381,7 @@ async def send_alert(
     if not client or not cid:
         log.warning("Telegram alert (offline): %s", message)
         return False
-    await client.send_message(chat_id=cid, text=f"🚨 STUDIO ALERT\n{message}")
+    await client.send_message(chat_id=cid, text=_clamp_telegram_text(f"🚨 STUDIO ALERT\n{message}"))
     return True
 
 
@@ -479,12 +488,22 @@ class StudioTelegramHandlers:
                 "Usage: /idea RM8 creamy mushroom pasta for lazy weeknights"
             )
             return
-        entry = intake.add_idea(concept, added_via="telegram")
-        bp = await asyncio.to_thread(
-            researcher.blueprint_single_idea,
-            entry["id"],
-            dry_run=self.dry_run_scans,
-        )
+        try:
+            entry = intake.add_idea(concept, added_via="telegram")
+        except ValueError as exc:
+            await update.effective_message.reply_text(f"Invalid idea: {exc}")
+            return
+        bp = None
+        bp_err = ""
+        try:
+            bp = await asyncio.to_thread(
+                researcher.blueprint_single_idea,
+                entry["id"],
+                dry_run=self.dry_run_scans,
+            )
+        except Exception as exc:
+            log.warning("Elena blueprint failed for %s: %s", entry["id"], exc)
+            bp_err = f"\n⚠️ Blueprint deferred: {exc}"
         hook_preview = f"\n🪝 Hook Blueprint: {bp['hook_text']}" if bp else ""
         payoff = (
             f"\n🎥 0–2s Shot: {bp['opening_payoff_shot']['direction']}"
@@ -492,8 +511,10 @@ class StudioTelegramHandlers:
             else ""
         )
         await update.effective_message.reply_text(
-            f"💡 Logged {entry['id']} ({entry['category']})\n"
-            f"Concept: {entry['concept']}{hook_preview}{payoff}"
+            _clamp_telegram_text(
+                f"💡 Logged {entry['id']} ({entry['category']})\n"
+                f"Concept: {entry['concept']}{hook_preview}{payoff}{bp_err}"
+            )
         )
 
     async def cmd_creators(self, update: Any, context: Any) -> None:
@@ -513,7 +534,7 @@ class StudioTelegramHandlers:
             lines.append(f"• {c['id']} [{c['platform']}] {c['handle_or_url']} ({analyzed_n} analyzed){note}")
         if paused:
             lines.append(f"({len(paused)} paused)")
-        await update.effective_message.reply_text("\n".join(lines))
+        await update.effective_message.reply_text(_clamp_telegram_text("\n".join(lines)))
 
     async def cmd_ideas(self, update: Any, context: Any) -> None:
         if not await self._guard(update):
@@ -526,7 +547,7 @@ class StudioTelegramHandlers:
         for idea in queued[-15:]:
             bp_tag = " [blueprint ready]" if idea.get("blueprint") else " [needs /scan]"
             lines.append(f"• {idea['id']} ({idea['category']}): {idea['concept']}{bp_tag}")
-        await update.effective_message.reply_text("\n".join(lines))
+        await update.effective_message.reply_text(_clamp_telegram_text("\n".join(lines)))
 
     async def cmd_series(self, update: Any, context: Any) -> None:
         if not await self._guard(update):

@@ -29,12 +29,12 @@ import {
 } from '../types/StudioTypes'
 
 const ROOM_PLAQUES = [
-  { id: 'elena', label: 'Research Library', department: 'Elena', tx: 8.5, ty: 10.6 },
-  { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 19.5, ty: 10.6 },
-  { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 10.6 },
-  { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 20.6 },
-  { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 20.6 },
-  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 35.5, ty: 20.6 },
+  { id: 'elena', label: 'Research Library', department: 'Elena', tx: 8.5, ty: 9.85 },
+  { id: 'marcus', label: 'Screening Room', department: 'Marcus', tx: 19.5, ty: 9.85 },
+  { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 9.85 },
+  { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 19.85 },
+  { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 19.85 },
+  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 34.0, ty: 19.85 },
 ]
 
 // Spacious meeting spots (>= 86px apart) so agents & nameplates never collide!

@@ -545,7 +545,7 @@ def create_edl(
     """Run Marcus's Creative Direction pipeline on `inbox/<project>/` and write `edl.json`."""
     paths.ensure_dirs()
     started = time.monotonic()
-    inbox_dir = paths.INBOX_DIR / project
+    inbox_dir = paths.project_inbox(project)
     ws_dir = paths.project_workspace(project)
     edl_path = ws_dir / "edl.json"
 

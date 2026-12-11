@@ -50,13 +50,57 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
+def sanitize_project_name(project: str) -> str:
+    """Validate that a project slug is a safe single directory component."""
+    name = str(project or "").strip()
+    if (
+        not name
+        or name in {".", ".."}
+        or any(ch in name for ch in ("/", "\\", ":", "\x00"))
+        or ".." in Path(name).parts
+    ):
+        raise ValueError(f"Invalid project name: {project!r}")
+    return name
+
+
+def project_inbox(project: str) -> Path:
+    """Return `inbox/<project>/` after validating `project` cannot traverse out."""
+    safe = sanitize_project_name(project)
+    base = INBOX_DIR.resolve()
+    p = INBOX_DIR / safe
+    if not p.resolve().is_relative_to(base):
+        raise ValueError(f"Project inbox path escapes studio root: {project!r}")
+    return p
+
+
+def resolve_inbox_clip(clip_name: str, inbox_dir: Path) -> Path:
+    """Resolve an EDL clip reference strictly within `inbox_dir`."""
+    raw = str(clip_name or "").strip()
+    if not raw or "\x00" in raw:
+        raise ValueError(f"Invalid clip reference in EDL: {clip_name!r}")
+    base = inbox_dir.resolve()
+    p = Path(raw)
+    cand = (p if p.is_absolute() else (inbox_dir / p)).resolve()
+    if not cand.is_relative_to(base) or cand == base:
+        raise ValueError(f"EDL clip path escapes project inbox: {clip_name!r}")
+    if not cand.is_file():
+        raise FileNotFoundError(f"EDL references missing clip '{clip_name}' (looked in {inbox_dir})")
+    return cand
+
+
 def project_workspace(project: str) -> Path:
-    p = WORKSPACE_DIR / project
+    safe = sanitize_project_name(project)
+    p = WORKSPACE_DIR / safe
+    if not p.resolve().is_relative_to(WORKSPACE_DIR.resolve()):
+        raise ValueError(f"Project workspace path escapes studio root: {project!r}")
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
 def project_output(project: str) -> Path:
-    p = OUTPUT_DIR / project
+    safe = sanitize_project_name(project)
+    p = OUTPUT_DIR / safe
+    if not p.resolve().is_relative_to(OUTPUT_DIR.resolve()):
+        raise ValueError(f"Project output path escapes studio root: {project!r}")
     p.mkdir(parents=True, exist_ok=True)
     return p
