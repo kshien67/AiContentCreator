@@ -15,15 +15,16 @@ import WorldOverlay from './components/WorldOverlay'
 import { openComputerDialog } from './stores/ComputerStore'
 import { openWhiteboardDialog } from './stores/WhiteboardStore'
 import { AGENT_BLUEPRINTS, AGENT_ORDER } from './types/StudioTypes'
+import { studioSfx } from './services/StudioSfx'
 
-const fadeSlideIn = keyframes`
+const bannerEnter = keyframes`
   from {
     opacity: 0;
-    transform: translate(-50%, -6px);
+    transform: translate(-50%, -8px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translate(-50%, 0) scale(1);
   }
 `
 
@@ -38,7 +39,7 @@ const Backdrop = styled.div`
   }
 `
 
-const TopStatusStrip = styled.div`
+const TopStatusStrip = styled.header`
   position: fixed;
   top: 12px;
   left: 14px;
@@ -58,58 +59,87 @@ const PillGroup = styled.div`
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  background: rgba(20, 24, 38, 0.88);
+  background: var(--studio-surface-glass);
   backdrop-filter: blur(12px);
   padding: 5px 11px;
   border-radius: 14px;
-  border: 1px solid rgba(245, 184, 100, 0.24);
-  box-shadow: 0 8px 24px rgba(8, 10, 20, 0.42);
+  border: 1px solid var(--studio-border);
+  box-shadow: var(--studio-shadow-soft);
 `
 
 const BrandMark = styled.div`
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-right: 6px;
+  gap: 7px;
+  padding-right: 9px;
   margin-right: 2px;
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid var(--studio-border);
 
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #f5b864, #42eacb);
-    box-shadow: 0 0 8px rgba(245, 184, 100, 0.65);
+  .emblem {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    background: var(--studio-accent);
+    transform: rotate(45deg);
   }
 
   strong {
-    color: #fff3db;
-    font-size: 13px;
+    font-family: var(--font-display);
+    color: var(--studio-ink);
+    font-size: 14px;
     font-weight: 800;
-    letter-spacing: 0.01em;
+    letter-spacing: -0.02em;
   }
 `
 
 const AgentChipBtn = styled.button`
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(28, 33, 52, 0.9);
-  color: #f4f6fc;
+  border: 1px solid rgba(235, 202, 152, 0.14);
+  background: var(--studio-surface-raised);
+  color: var(--studio-ink);
   border-radius: 999px;
-  padding: 4px 10px;
-  font-family: inherit;
+  padding: 5px 11px;
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: border-color 0.15s ease-out, background-color 0.15s ease-out, transform 0.15s ease-out;
+  transition: border-color 150ms ease, background-color 150ms ease, transform var(--dur-press) var(--ease-press);
 
-  &:hover {
-    border-color: #f5b864;
-    background: rgba(42, 48, 74, 0.96);
-    transform: translateY(-1px);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--studio-border-strong);
+      background: #332c25;
+    }
+  }
+
+  &:active {
+    transform: scale(0.96);
+    transition-duration: 0ms;
+  }
+`
+
+const StatusMeta = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--studio-ink-muted);
+  font-weight: 500;
+
+  .sep {
+    width: 1px;
+    height: 14px;
+    background: var(--studio-border);
+  }
+
+  .live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
   }
 `
 
@@ -123,22 +153,25 @@ const ActiveHuddleBanner = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: min(640px, calc(100vw - 32px));
-  padding: 6px 14px;
+  max-width: min(620px, calc(100vw - 32px));
+  padding: 7px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 184, 100, 0.58);
-  background: rgba(26, 24, 38, 0.92);
+  border: 1px solid var(--studio-border-strong);
+  background: var(--studio-surface-glass-strong);
   backdrop-filter: blur(10px);
-  color: #fff3da;
-  font-family: inherit;
+  color: var(--studio-ink);
+  font-family: var(--font-sans);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(8, 10, 20, 0.48);
-  animation: ${fadeSlideIn} 0.22s ease-out;
+  box-shadow: var(--studio-shadow);
+  animation: ${bannerEnter} 220ms var(--ease-enter) both;
+  transition: border-color 150ms ease, background-color 150ms ease, transform var(--dur-press) var(--ease-press);
 
   strong {
-    color: #f5b864;
+    font-family: var(--font-display);
+    color: var(--studio-accent-bright);
+    font-weight: 700;
   }
 
   span {
@@ -147,16 +180,28 @@ const ActiveHuddleBanner = styled.button`
     white-space: nowrap;
   }
 
-  &:hover {
-    border-color: #42eacb;
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--studio-accent-bright);
+      background: #27211c;
+    }
+  }
+
+  &:active {
+    transform: translateX(-50%) scale(0.98);
+    transition-duration: 0ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
 const STATUS_DOT: Record<string, string> = {
-  IDLE: '#4ad991',
-  WORKING: '#4da6ff',
-  DONE: '#42eacb',
-  ERROR: '#ff5252',
+  IDLE: '#58b882',
+  WORKING: '#6ab5f5',
+  DONE: '#58b882',
+  ERROR: '#e8665d',
 }
 
 function App() {
@@ -173,14 +218,14 @@ function App() {
 
   return (
     <Backdrop>
-      {/* Razor-Sharp HTML World Overlay (Room Plaques, Nameplates, Speech Bubbles & XP Toasts) */}
+      {/* Razor-Sharp HTML World Overlay */}
       {!modalOpen && <WorldOverlay />}
 
-      {/* Sleek Top Studio Roster & Status Bar */}
+      {/* Warm Espresso Studio Roster & Status Strip */}
       <TopStatusStrip>
         <PillGroup>
           <BrandMark>
-            <span className="dot" />
+            <span className="emblem" aria-hidden="true" />
             <strong>Simmer &amp; Cut</strong>
           </BrandMark>
           {AGENT_ORDER.map((id) => {
@@ -192,24 +237,30 @@ function App() {
               <AgentChipBtn
                 key={id}
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  studioSfx.play('tap')
                   dispatch(openComputerDialog({ computerId: id, agentId: id }))
-                }
-                title={`${bp.name} (${bp.zone})${lvl ? ` · Lv.${lvl}` : ''}: ${ag?.task_summary || ''}`}
+                }}
+                title={`${bp.name} — ${bp.zone}: ${ag?.task_summary || ''}`}
               >
                 <span
+                  aria-hidden="true"
                   style={{
                     width: 7,
                     height: 7,
                     borderRadius: '50%',
-                    background: STATUS_DOT[st] || '#4ad991',
+                    background: STATUS_DOT[st] || '#58b882',
                   }}
                 />
                 <span>{bp.name}</span>
                 {st === 'WORKING' && ag?.progress_pct != null ? (
-                  <span style={{ color: '#7cc4ff' }}>{Math.round(ag.progress_pct)}%</span>
+                  <span style={{ color: 'var(--studio-info)', fontSize: 11 }}>
+                    {Math.round(ag.progress_pct)}%
+                  </span>
                 ) : lvl ? (
-                  <span style={{ color: '#f5b864', fontSize: 10.5, fontWeight: 700 }}>Lv.{lvl}</span>
+                  <span style={{ color: 'var(--studio-accent-bright)', fontSize: 10.5, fontWeight: 700 }}>
+                    Lv {lvl}
+                  </span>
                 ) : null}
               </AgentChipBtn>
             )
@@ -220,53 +271,49 @@ function App() {
           {officeState.low_power_mode && (
             <Chip
               icon={<BoltIcon />}
-              label="Low-Power (FFmpeg)"
+              label="Low-power render"
               color="warning"
               size="small"
             />
           )}
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              color: '#d4daf0',
-              fontWeight: 500,
-            }}
-          >
+          <StatusMeta>
             <span>Series Day {officeState.studio.active_series_day}</span>
-            <span style={{ color: 'rgba(255,255,255,0.22)' }}>|</span>
+            <span className="sep" aria-hidden="true" />
             <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: wsConnection === 'live' ? '#42eacb' : '#f5b864',
-              }}
-            />
-            <strong style={{ color: wsConnection === 'live' ? '#42eacb' : '#f5b864' }}>
-              {wsConnection === 'live' ? 'Live' : '30 FPS'}
-            </strong>
-          </span>
+              className="live"
+              style={{ color: wsConnection === 'live' ? 'var(--studio-sage)' : 'var(--studio-accent-bright)' }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: wsConnection === 'live' ? '#58b882' : '#e59b3e',
+                }}
+              />
+              {wsConnection === 'live' ? 'Live' : '30 fps'}
+            </span>
+          </StatusMeta>
         </PillGroup>
       </TopStatusStrip>
 
-      {/* Live Huddle Banner when agents are discussing */}
+      {/* Active Huddle Banner */}
       {activeHuddle && !modalOpen && (
         <ActiveHuddleBanner
           type="button"
-          onClick={() =>
+          onClick={() => {
+            studioSfx.play('tap')
             dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'huddles' }))
-          }
-          title="Click to open Huddles & Learning log"
+          }}
+          title="Open Huddles and learning log"
         >
-          <ForumIcon style={{ fontSize: 15, color: '#f5b864', flexShrink: 0 }} />
+          <ForumIcon style={{ fontSize: 15, color: 'var(--studio-accent)', flexShrink: 0 }} />
           <span>
             <strong>
-              {activeHuddle.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'} Huddle
-            </strong>
-            : &ldquo;{activeHuddle.topic}&rdquo;
+              {activeHuddle.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'} huddle
+            </strong>{' '}
+            &ldquo;{activeHuddle.topic}&rdquo;
           </span>
         </ActiveHuddleBanner>
       )}

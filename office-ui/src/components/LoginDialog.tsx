@@ -1,10 +1,9 @@
 import React, { useState } from 'react'
-import styled from 'styled-components'
+import styled, { keyframes } from 'styled-components'
 import TextField from '@mui/material/TextField'
 import Button from '@mui/material/Button'
 import Avatar from '@mui/material/Avatar'
 import IconButton from '@mui/material/IconButton'
-import ArrowRightIcon from '@mui/icons-material/ArrowRight'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import CloseIcon from '@mui/icons-material/Close'
@@ -16,16 +15,38 @@ import Nancy from '../images/login/Nancy_login.png'
 import { useAppSelector, useAppDispatch } from '../hooks'
 import { setAvatarDialogOpen, setPlayerProfile } from '../stores/UserStore'
 import { getAvatarString, getColorByString } from '../util'
+import { studioSfx } from '../services/StudioSfx'
 
 import phaserGame from '../PhaserGame'
 import Game from '../scenes/Game'
+
+const backdropFade = keyframes`
+  from { opacity: 0; }
+  to { opacity: 1; }
+`
+
+const modalEnter = keyframes`
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+`
 
 const Backdrop = styled.div`
   position: fixed;
   inset: 0;
   z-index: 35;
-  background: rgba(10, 12, 20, 0.55);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 9, 7, 0.62);
+  backdrop-filter: blur(6px);
+  animation: ${backdropFade} var(--dur-modal) var(--ease-enter) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `
 
 const Wrapper = styled.form`
@@ -33,28 +54,26 @@ const Wrapper = styled.form`
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: #222639;
-  border-radius: 16px;
-  padding: 32px 48px;
-  box-shadow: 0px 10px 30px #0000008f;
-  border: 1px solid rgba(66, 234, 203, 0.25);
+  width: min(560px, calc(100vw - 28px));
+  background: var(--studio-surface);
+  border-radius: 18px;
+  padding: 28px 34px;
+  box-shadow: var(--studio-shadow);
+  border: 1px solid var(--studio-border);
+  animation: ${modalEnter} var(--dur-modal) var(--ease-enter) both;
 
   .close {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 12px;
+    right: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
-const Title = styled.p`
-  margin: 4px;
-  font-size: 18px;
-  color: #c2c2c2;
-  text-align: center;
-`
-
 const RoomName = styled.div`
-  max-width: 500px;
   display: flex;
   gap: 10px;
   justify-content: center;
@@ -62,25 +81,25 @@ const RoomName = styled.div`
 
   h3 {
     font-size: 22px;
-    color: #eee;
-    margin: 8px 0;
+    color: var(--studio-ink);
+    margin: 4px 0;
   }
 `
 
 const RoomDescription = styled.div`
-  max-width: 500px;
-  font-size: 14px;
-  color: #c2c2c2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 13.5px;
+  color: var(--studio-ink-muted);
+  text-align: center;
+  margin-top: 2px;
 `
 
 const Content = styled.div`
   display: flex;
   align-items: center;
-  gap: 36px;
-  margin: 28px 0;
+  justify-content: center;
+  gap: 28px;
+  margin: 24px 0;
+  flex-wrap: wrap;
 `
 
 const AvatarCarousel = styled.div`
@@ -90,10 +109,10 @@ const AvatarCarousel = styled.div`
   gap: 8px;
 
   .card {
-    width: 160px;
-    height: 205px;
-    border-radius: 10px;
-    background: #dbdbe0;
+    width: 164px;
+    height: 196px;
+    border-radius: 12px;
+    background: #e6dfd2;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -137,6 +156,7 @@ export default function LoginDialog() {
       setNameFieldEmpty(true)
       return
     }
+    studioSfx.play('saved')
     const chosen = avatars[avatarIndex].name
     const game = phaserGame.scene.keys.game as Game
     game?.myPlayer?.setPlayerName(name.trim())
@@ -146,9 +166,15 @@ export default function LoginDialog() {
   }
 
   return (
-    <Backdrop>
-      <Wrapper onSubmit={handleSubmit}>
+    <Backdrop onClick={() => dispatch(setAvatarDialogOpen(false))}>
+      <Wrapper
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Producer profile"
+      >
         <IconButton
+          aria-label="Close producer profile"
           className="close"
           size="small"
           onClick={() => dispatch(setAvatarDialogOpen(false))}
@@ -156,68 +182,71 @@ export default function LoginDialog() {
           <CloseIcon />
         </IconButton>
 
-        <Title>Producer Profile</Title>
         <RoomName>
           <Avatar style={{ background: getColorByString(roomName) }}>
             {getAvatarString(roomName)}
           </Avatar>
-          <h3>{roomName}</h3>
+          <h3>Producer profile</h3>
         </RoomName>
-        <RoomDescription>
-          <ArrowRightIcon fontSize="small" /> {roomDescription}
-        </RoomDescription>
+        <RoomDescription>{roomDescription}</RoomDescription>
 
         <Content>
           <AvatarCarousel>
-            <span style={{ fontSize: 14, color: '#eee', fontWeight: 600 }}>
-              Select an avatar ({avatars[avatarIndex].name})
+            <span style={{ fontSize: 13.5, color: 'var(--studio-ink)', fontWeight: 600 }}>
+              Avatar ({avatars[avatarIndex].name})
             </span>
             <div className="card">
               <IconButton
+                aria-label="Previous avatar"
                 size="small"
-                style={{ color: '#222639' }}
-                onClick={() =>
+                style={{ color: '#1d1916' }}
+                onClick={() => {
+                  studioSfx.play('tap')
                   setAvatarIndex((i) => (i - 1 + avatars.length) % avatars.length)
-                }
+                }}
               >
                 <ChevronLeftIcon />
               </IconButton>
               <img src={avatars[avatarIndex].img} alt={avatars[avatarIndex].name} />
               <IconButton
+                aria-label="Next avatar"
                 size="small"
-                style={{ color: '#222639' }}
-                onClick={() => setAvatarIndex((i) => (i + 1) % avatars.length)}
+                style={{ color: '#1d1916' }}
+                onClick={() => {
+                  studioSfx.play('tap')
+                  setAvatarIndex((i) => (i + 1) % avatars.length)
+                }}
               >
                 <ChevronRightIcon />
               </IconButton>
             </div>
           </AvatarCarousel>
 
-          <div style={{ width: 260, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ width: 248, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <TextField
               autoFocus
               fullWidth
-              label="Display Name"
+              label="Display name"
               variant="outlined"
-              color="secondary"
+              color="primary"
               value={name}
               error={nameFieldEmpty}
-              helperText={nameFieldEmpty && 'Name is required'}
+              helperText={nameFieldEmpty && 'Enter a display name'}
               onChange={(e) => {
                 setName(e.target.value)
                 setNameFieldEmpty(false)
               }}
             />
-            <div style={{ fontSize: 13, color: '#a9b1cc', lineHeight: 1.5 }}>
-              Walk up to any chair and press <strong>E</strong> to sit, or face any agent computer
-              / whiteboard and press <strong>R</strong> to inspect live tasks &amp; Studio Intake.
+            <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)', lineHeight: 1.55 }}>
+              Walk up to any chair and press <strong>E</strong> to sit, or face any workstation or
+              whiteboard and press <strong>R</strong> to inspect live tasks.
             </div>
           </div>
         </Content>
 
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <Button variant="contained" color="secondary" size="large" type="submit">
-            Apply Avatar
+          <Button variant="contained" color="primary" size="large" type="submit">
+            Save profile
           </Button>
         </div>
       </Wrapper>

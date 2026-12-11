@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import styled from 'styled-components'
+import styled, { keyframes } from 'styled-components'
 import Button from '@mui/material/Button'
 import TextField from '@mui/material/TextField'
 import MenuItem from '@mui/material/MenuItem'
@@ -19,6 +19,23 @@ import { useAppSelector, useAppDispatch } from '../hooks'
 import { closeWhiteboardDialog, setWhiteboardTab } from '../stores/WhiteboardStore'
 import { pushChatMessage } from '../stores/ChatStore'
 import { AGENT_BLUEPRINTS } from '../types/StudioTypes'
+import { studioSfx } from '../services/StudioSfx'
+
+const backdropFade = keyframes`
+  from { opacity: 0; }
+  to { opacity: 1; }
+`
+
+const modalEnter = keyframes`
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+`
 
 const Backdrop = styled.div`
   position: fixed;
@@ -27,10 +44,19 @@ const Backdrop = styled.div`
   width: 100%;
   height: 100%;
   overflow: hidden;
-  padding: 24px 64px;
+  padding: 24px 48px;
   z-index: 30;
-  background: rgba(10, 12, 20, 0.52);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 9, 7, 0.62);
+  backdrop-filter: blur(6px);
+  animation: ${backdropFade} var(--dur-modal) var(--ease-enter) both;
+
+  @media (max-width: 680px) {
+    padding: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `
 
 const Wrapper = styled.div`
@@ -38,21 +64,27 @@ const Wrapper = styled.div`
   max-width: 980px;
   height: 100%;
   margin: 0 auto;
-  background: #222639;
-  border-radius: 16px;
+  background: var(--studio-surface);
+  border-radius: 18px;
   padding: 22px 26px;
-  color: #eee;
+  color: var(--studio-ink);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: 0px 10px 30px #0000008f;
-  border: 1px solid rgba(245, 184, 100, 0.3);
+  box-shadow: var(--studio-shadow);
+  border: 1px solid var(--studio-border);
+  transform-origin: center;
+  animation: ${modalEnter} var(--dur-modal) var(--ease-enter) both;
 
   .close {
     position: absolute;
     top: 12px;
     right: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
@@ -70,10 +102,10 @@ const ContentGrid = styled.div`
 `
 
 const CardPanel = styled.div`
-  background: #1a1d2e;
-  border-radius: 12px;
+  background: var(--studio-bg);
+  border-radius: 13px;
   padding: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--studio-border);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -145,7 +177,8 @@ export default function WhiteboardDialog() {
       setConcept('')
       setNotes('')
       setCategory('')
-      setNotice(`Queued ${data.idea.id} (${data.idea.category}) into config/my_ideas.json`)
+      studioSfx.play('saved')
+      setNotice(`Saved ${data.idea.id} (${data.idea.category}) to config/my_ideas.json`)
       dispatch(
         pushChatMessage({
           author: 'Elena',
@@ -176,6 +209,7 @@ export default function WhiteboardDialog() {
       if (!res.ok) throw new Error(data.detail || 'Could not save creator')
       setHandleOrUrl('')
       setFocusNote('')
+      studioSfx.play('saved')
       setNotice(
         `${data.created ? 'Added' : 'Updated'} ${data.creator.id} (${data.creator.platform}) in creators_watchlist.json`
       )
@@ -207,10 +241,10 @@ export default function WhiteboardDialog() {
   }
 
   return (
-    <Backdrop>
-      <Wrapper>
+    <Backdrop onClick={() => dispatch(closeWhiteboardDialog())}>
+      <Wrapper onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Studio whiteboard and intake">
         <IconButton
-          aria-label="close dialog"
+          aria-label="Close studio whiteboard"
           className="close"
           onClick={() => dispatch(closeWhiteboardDialog())}
         >
@@ -219,25 +253,25 @@ export default function WhiteboardDialog() {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 40, flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: 21 }}>Studio Whiteboard &amp; Intake</h3>
-            <div style={{ fontSize: 13, color: '#9aa3c2' }}>
-              Synced identically with Telegram (/creator, /idea) &amp; config/*.json
+            <h3 style={{ margin: 0, fontSize: 21 }}>Studio whiteboard and intake</h3>
+            <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
+              Synced identically with Telegram (/creator, /idea) and config/*.json
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button
               size="small"
               variant={activeTab === 'ideas' ? 'contained' : 'outlined'}
-              color="secondary"
+              color="primary"
               onClick={() => dispatch(setWhiteboardTab('ideas'))}
             >
-              Cooking Ideas ({ideas.length})
+              Cooking ideas ({ideas.length})
             </Button>
             <Button
               size="small"
               variant={activeTab === 'creators' ? 'contained' : 'outlined'}
-              color="secondary"
+              color="primary"
               onClick={() => dispatch(setWhiteboardTab('creators'))}
             >
               Creators ({creators.length})
@@ -248,15 +282,15 @@ export default function WhiteboardDialog() {
               color="primary"
               onClick={() => dispatch(setWhiteboardTab('huddles'))}
             >
-              Huddles &amp; Learning ({skillsDoc?.recent_discussions?.length || 0})
+              Huddles ({skillsDoc?.recent_discussions?.length || 0})
             </Button>
             <Button
               size="small"
               variant={activeTab === 'pipeline' ? 'contained' : 'outlined'}
-              color="secondary"
+              color="primary"
               onClick={() => dispatch(setWhiteboardTab('pipeline'))}
             >
-              Series &amp; Floor
+              Series and floor
             </Button>
           </div>
         </div>
@@ -317,15 +351,16 @@ export default function WhiteboardDialog() {
                     key={idea.id}
                     style={{
                       padding: '10px 12px',
-                      borderRadius: 8,
-                      background: '#242940',
+                      borderRadius: 10,
+                      background: 'var(--studio-surface-raised)',
+                      border: '1px solid var(--studio-border)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 4,
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ color: '#42eacb', fontFamily: 'monospace' }}>{idea.id}</strong>
+                      <strong style={{ color: 'var(--studio-accent-bright)', fontFamily: 'monospace' }}>{idea.id}</strong>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <Chip label={idea.category} size="small" />
                         {idea.cost_hint && <Chip label={idea.cost_hint} size="small" color="secondary" />}
@@ -380,8 +415,9 @@ export default function WhiteboardDialog() {
                     key={c.id}
                     style={{
                       padding: '10px 12px',
-                      borderRadius: 8,
-                      background: '#242940',
+                      borderRadius: 10,
+                      background: 'var(--studio-surface-raised)',
+                      border: '1px solid var(--studio-border)',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -390,7 +426,7 @@ export default function WhiteboardDialog() {
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <strong style={{ color: '#42eacb', fontFamily: 'monospace' }}>{c.id}</strong>
+                        <strong style={{ color: 'var(--studio-accent-bright)', fontFamily: 'monospace' }}>{c.id}</strong>
                         <Chip label={c.platform} size="small" />
                         <Chip
                           label={c.status}
@@ -485,8 +521,8 @@ export default function WhiteboardDialog() {
                     style={{
                       padding: '12px 14px',
                       borderRadius: 10,
-                      background: '#242940',
-                      border: '1px solid rgba(245, 184, 100, 0.2)',
+                      background: 'var(--studio-surface-raised)',
+                      border: '1px solid var(--studio-border)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 7,
@@ -501,7 +537,7 @@ export default function WhiteboardDialog() {
                         flexWrap: 'wrap',
                       }}
                     >
-                      <strong style={{ color: '#ffe3b5', fontSize: 14 }}>{hud.topic}</strong>
+                      <strong style={{ color: 'var(--studio-ink)', fontSize: 14, fontFamily: 'var(--font-display)' }}>{hud.topic}</strong>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <Chip
                           size="small"
@@ -580,10 +616,10 @@ export default function WhiteboardDialog() {
                 <div
                   key={ag.id}
                   style={{
-                    background: '#242940',
+                    background: 'var(--studio-surface-raised)',
                     borderRadius: 10,
                     padding: 14,
-                    border: '1px solid rgba(255,255,255,0.06)',
+                    border: '1px solid var(--studio-border)',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

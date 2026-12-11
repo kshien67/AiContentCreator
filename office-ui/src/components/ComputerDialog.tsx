@@ -1,5 +1,5 @@
 import React from 'react'
-import styled from 'styled-components'
+import styled, { keyframes } from 'styled-components'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Chip from '@mui/material/Chip'
@@ -26,6 +26,23 @@ import {
   AGENT_ORDER,
   AgentStatusType,
 } from '../types/StudioTypes'
+import { studioSfx } from '../services/StudioSfx'
+
+const backdropFade = keyframes`
+  from { opacity: 0; }
+  to { opacity: 1; }
+`
+
+const modalEnter = keyframes`
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+`
 
 const AVATAR_IMG: Record<string, string> = {
   adam: AdamImg,
@@ -41,32 +58,47 @@ const Backdrop = styled.div`
   width: 100%;
   height: 100%;
   overflow: hidden;
-  padding: 24px 64px;
+  padding: 24px 48px;
   z-index: 30;
-  background: rgba(10, 12, 20, 0.52);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 9, 7, 0.62);
+  backdrop-filter: blur(6px);
+  animation: ${backdropFade} var(--dur-modal) var(--ease-enter) both;
+
+  @media (max-width: 680px) {
+    padding: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `
 
 const Wrapper = styled.div`
   width: 100%;
-  max-width: 1040px;
+  max-width: 1020px;
   height: 100%;
   margin: 0 auto;
-  background: #222639;
-  border-radius: 16px;
+  background: var(--studio-surface);
+  border-radius: 18px;
   padding: 22px 26px;
-  color: #eee;
+  color: var(--studio-ink);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: 0px 10px 30px #0000008f;
-  border: 1px solid rgba(245, 184, 100, 0.3);
+  box-shadow: var(--studio-shadow);
+  border: 1px solid var(--studio-border);
+  transform-origin: center;
+  animation: ${modalEnter} var(--dur-modal) var(--ease-enter) both;
 
   .close {
     position: absolute;
     top: 12px;
     right: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
@@ -91,7 +123,7 @@ const BodyGrid = styled.div`
 `
 
 const ProfileCard = styled.div`
-  background: #1a1d2e;
+  background: var(--studio-bg);
   border-radius: 14px;
   padding: 18px;
   display: flex;
@@ -99,13 +131,13 @@ const ProfileCard = styled.div`
   align-items: center;
   text-align: center;
   gap: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--studio-border);
 
   .sprite-box {
     width: 112px;
     height: 140px;
-    background: #dbdbe0;
-    border-radius: 10px;
+    background: #e6dfd2;
+    border-radius: 11px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -128,17 +160,17 @@ const ConsolePane = styled.div`
 `
 
 const SectionBox = styled.div`
-  background: #1a1d2e;
-  border-radius: 12px;
-  padding: 14px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--studio-bg);
+  border-radius: 13px;
+  padding: 15px 17px;
+  border: 1px solid var(--studio-border);
 
   h4 {
     margin: 0 0 8px 0;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #9aa3c2;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--studio-ink-muted);
   }
 `
 
@@ -191,10 +223,10 @@ export default function ComputerDialog() {
   }
 
   return (
-    <Backdrop>
-      <Wrapper>
+    <Backdrop onClick={() => dispatch(closeComputerDialog())}>
+      <Wrapper onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${bp.name} workstation`}>
         <IconButton
-          aria-label="close dialog"
+          aria-label="Close workstation dialog"
           className="close"
           onClick={() => dispatch(closeComputerDialog())}
         >
@@ -211,7 +243,7 @@ export default function ComputerDialog() {
                 key={id}
                 size="small"
                 variant={id === bp.id ? 'contained' : 'outlined'}
-                color={id === bp.id ? 'secondary' : 'primary'}
+                color={id === bp.id ? 'primary' : 'secondary'}
                 onClick={() => dispatch(setSelectedAgentId(id))}
               >
                 {itemBp.name} ({st})
@@ -221,15 +253,17 @@ export default function ComputerDialog() {
         </AgentTabs>
 
         <BodyGrid>
-          {/* SkyOffice Pixel Avatar Card */}
+          {/* Pixel Avatar Card */}
           <ProfileCard>
             <div className="sprite-box">
               <img src={AVATAR_IMG[bp.texture]} alt={bp.name} />
             </div>
             <div>
-              <h3 style={{ margin: '4px 0 2px', fontSize: 20 }}>{bp.name}</h3>
-              <div style={{ fontSize: 13, color: '#b5bdd9' }}>{bp.title}</div>
-              <div style={{ fontSize: 12, color: '#42eacb', marginTop: 3 }}>{bp.zone}</div>
+              <h3 style={{ margin: '4px 0 2px', fontSize: 21 }}>{bp.name}</h3>
+              <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>{bp.title}</div>
+              <div style={{ fontSize: 12, color: 'var(--studio-accent-bright)', marginTop: 3 }}>
+                {bp.zone}
+              </div>
             </div>
             <Chip label={status} color={statusColor as any} size="small" />
 
@@ -240,12 +274,13 @@ export default function ComputerDialog() {
               startIcon={<NearMeIcon />}
               fullWidth
               onClick={() => {
+                studioSfx.play('tap')
                 const game = phaserGame.scene.keys.game as Game
                 dispatch(closeComputerDialog())
                 game?.teleportToAgent(bp.id)
               }}
             >
-              Walk to Room
+              Walk to room
             </Button>
 
             <Button
@@ -255,16 +290,19 @@ export default function ComputerDialog() {
               startIcon={<GroupsIcon />}
               fullWidth
               disabled={huddlePending || Boolean(activeHuddle)}
-              onClick={startAgentHuddle}
+              onClick={() => {
+                studioSfx.play('tap')
+                startAgentHuddle()
+              }}
             >
-              {activeHuddle ? 'Huddle In Progress' : `Huddle with ${bp.name}`}
+              {activeHuddle ? 'Huddle in progress' : `Huddle with ${bp.name}`}
             </Button>
           </ProfileCard>
 
           {/* Live Agent Telemetry & Controls */}
           <ConsolePane>
             <SectionBox>
-              <h4>Live Workstation Task</h4>
+              <h4>Current task</h4>
               <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 10 }}>
                 {agState?.task_summary}
               </div>
@@ -273,12 +311,12 @@ export default function ComputerDialog() {
                   <LinearProgress
                     variant="determinate"
                     value={Math.min(100, Math.max(0, agState.progress_pct))}
-                    color="secondary"
+                    color="primary"
                     style={{ height: 8, borderRadius: 4 }}
                   />
-                  <div style={{ fontSize: 12, color: '#9aa3c2', marginTop: 4 }}>
+                  <div style={{ fontSize: 12, color: 'var(--studio-ink-muted)', marginTop: 5 }}>
                     Progress: {Math.round(agState.progress_pct)}%
-                    {agState.current_project ? ` · Project: ${agState.current_project}` : ''}
+                    {agState.current_project ? ` — Project: ${agState.current_project}` : ''}
                   </div>
                 </div>
               )}
@@ -286,7 +324,7 @@ export default function ComputerDialog() {
 
             {agState?.last_error && (
               <Alert severity="error" variant="outlined">
-                <strong>Error Log:</strong> {agState.last_error}
+                <strong>Error log:</strong> {agState.last_error}
               </Alert>
             )}
 
@@ -297,16 +335,18 @@ export default function ComputerDialog() {
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   marginBottom: 8,
+                  gap: 8,
+                  flexWrap: 'wrap',
                 }}
               >
                 <h4 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <AutoAwesomeIcon style={{ fontSize: 15, color: '#f5b864' }} />
-                  <span>Agent Skills &amp; Peer Learning</span>
+                  <AutoAwesomeIcon style={{ fontSize: 15, color: 'var(--studio-accent)' }} />
+                  <span>Skills and peer learning</span>
                 </h4>
                 {skillProfile && (
-                  <span style={{ fontSize: 12, color: '#f5b864', fontWeight: 700 }}>
-                    Level {skillProfile.level} · {skillProfile.xp} XP · {skillProfile.discussions_count}{' '}
-                    huddles
+                  <span style={{ fontSize: 12, color: 'var(--studio-accent-bright)', fontWeight: 700 }}>
+                    Level {skillProfile.level} — {skillProfile.xp} XP ({skillProfile.discussions_count}{' '}
+                    huddles)
                   </span>
                 )}
               </div>
@@ -323,17 +363,17 @@ export default function ComputerDialog() {
                     {skillProfile.skills.map((sk) => (
                       <Tooltip
                         key={sk.name}
-                        title={`Learned from: ${sk.learned_from} · Skill XP: ${sk.xp}`}
+                        title={`Learned from: ${sk.learned_from} (${sk.xp} XP)`}
                         arrow
                       >
                         <Chip
                           size="small"
-                          label={`${sk.name} · Lv.${sk.level}`}
+                          label={`${sk.name} (Lv ${sk.level})`}
                           variant="outlined"
                           style={{
-                            borderColor: 'rgba(245, 184, 100, 0.45)',
-                            color: '#ffe8c2',
-                            background: 'rgba(245, 184, 100, 0.08)',
+                            borderColor: 'var(--studio-border-strong)',
+                            color: 'var(--studio-ink)',
+                            background: 'var(--studio-accent-soft)',
                           }}
                         />
                       </Tooltip>
@@ -341,14 +381,14 @@ export default function ComputerDialog() {
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: 13, color: '#9aa3c2' }}>
+                <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
                   Start a team huddle so {bp.name} can exchange creative skills with teammates.
                 </div>
               )}
             </SectionBox>
 
             <SectionBox>
-              <h4>Current Output Files</h4>
+              <h4>Output files</h4>
               {agState?.output_files?.length ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {agState.output_files.map((f, idx) => (
@@ -360,33 +400,36 @@ export default function ComputerDialog() {
                         gap: 8,
                         fontSize: 13,
                         fontFamily: 'monospace',
-                        background: '#252a40',
-                        padding: '6px 10px',
-                        borderRadius: 6,
+                        background: 'var(--studio-surface-raised)',
+                        padding: '7px 11px',
+                        borderRadius: 8,
                       }}
                     >
-                      <InsertDriveFileIcon fontSize="small" color="secondary" />
+                      <InsertDriveFileIcon fontSize="small" color="primary" />
                       <span>{f}</span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div style={{ fontSize: 13, color: '#8c95b5' }}>
+                <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
                   No active output artifacts recorded for this run.
                 </div>
               )}
             </SectionBox>
 
             <SectionBox>
-              <h4>Test Agent State</h4>
+              <h4>Preview status</h4>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {(['IDLE', 'WORKING', 'DONE', 'ERROR'] as AgentStatusType[]).map((s) => (
                   <Button
                     key={s}
                     size="small"
                     variant={status === s ? 'contained' : 'outlined'}
-                    color={s === 'ERROR' ? 'error' : 'secondary'}
-                    onClick={() => triggerPreviewStatus(s)}
+                    color={s === 'ERROR' ? 'error' : 'primary'}
+                    onClick={() => {
+                      studioSfx.play('tap')
+                      triggerPreviewStatus(s)
+                    }}
                   >
                     Set {s}
                   </Button>
@@ -395,7 +438,7 @@ export default function ComputerDialog() {
             </SectionBox>
 
             <SectionBox>
-              <h4>Recent Activity Log</h4>
+              <h4>Recent activity</h4>
               {agState?.activity?.length ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {[...agState.activity]
@@ -406,8 +449,8 @@ export default function ComputerDialog() {
                         key={i}
                         style={{
                           fontSize: 13,
-                          padding: '5px 0',
-                          borderBottom: '1px solid rgba(255,255,255,0.06)',
+                          padding: '6px 0',
+                          borderBottom: '1px solid var(--studio-border)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           gap: 12,
@@ -416,14 +459,14 @@ export default function ComputerDialog() {
                         <span>
                           <strong>[{item.status}]</strong> {item.summary}
                         </span>
-                        <span style={{ color: '#8c95b5', fontSize: 12, whiteSpace: 'nowrap' }}>
+                        <span style={{ color: 'var(--studio-ink-subtle)', fontSize: 12, whiteSpace: 'nowrap' }}>
                           {new Date(item.ts).toLocaleTimeString()}
                         </span>
                       </div>
                     ))}
                 </div>
               ) : (
-                <div style={{ fontSize: 13, color: '#8c95b5' }}>
+                <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
                   Waiting for next milestone update.
                 </div>
               )}

@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import styled from 'styled-components'
+import React, { useEffect, useState } from 'react'
+import styled, { keyframes } from 'styled-components'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Avatar from '@mui/material/Avatar'
@@ -9,13 +9,14 @@ import LightModeIcon from '@mui/icons-material/LightMode'
 import DarkModeIcon from '@mui/icons-material/DarkMode'
 import CloseIcon from '@mui/icons-material/Close'
 import LightbulbIcon from '@mui/icons-material/Lightbulb'
-import ArrowRightIcon from '@mui/icons-material/ArrowRight'
 import DashboardCustomizeIcon from '@mui/icons-material/DashboardCustomize'
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline'
 import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong'
 import VideogameAssetIcon from '@mui/icons-material/VideogameAsset'
 import VideogameAssetOffIcon from '@mui/icons-material/VideogameAssetOff'
 import GroupsIcon from '@mui/icons-material/Groups'
+import VolumeUpIcon from '@mui/icons-material/VolumeUp'
+import VolumeOffIcon from '@mui/icons-material/VolumeOff'
 
 import AdamImg from '../images/login/Adam_login.png'
 import AshImg from '../images/login/Ash_login.png'
@@ -33,6 +34,7 @@ import {
 import { openWhiteboardDialog } from '../stores/WhiteboardStore'
 import { useAppSelector, useAppDispatch } from '../hooks'
 import { getAvatarString, getColorByString } from '../util'
+import { studioSfx } from '../services/StudioSfx'
 
 const AVATAR_IMG: Record<string, string> = {
   adam: AdamImg,
@@ -40,6 +42,17 @@ const AVATAR_IMG: Record<string, string> = {
   lucy: LucyImg,
   nancy: NancyImg,
 }
+
+const popoverReveal = keyframes`
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+`
 
 const DockContainer = styled.div`
   position: fixed;
@@ -57,17 +70,19 @@ const DockContainer = styled.div`
 const PopoverCard = styled.div`
   position: relative;
   font-size: 13.5px;
-  color: #f4f6fc;
-  background: rgba(20, 24, 38, 0.94);
+  color: var(--studio-ink);
+  background: var(--studio-surface-glass-strong);
   backdrop-filter: blur(12px);
-  box-shadow: 0 12px 32px rgba(8, 10, 20, 0.58);
-  border: 1px solid rgba(245, 184, 100, 0.34);
+  box-shadow: var(--studio-shadow);
+  border: 1px solid var(--studio-border-strong);
   border-radius: 16px;
-  padding: 16px 36px 16px 18px;
+  padding: 16px 38px 16px 18px;
   display: flex;
   flex-direction: column;
-  width: 330px;
+  width: 340px;
   max-width: calc(100vw - 28px);
+  transform-origin: bottom center;
+  animation: ${popoverReveal} var(--dur-popover) var(--ease-enter) both;
 
   .close {
     position: absolute;
@@ -78,56 +93,67 @@ const PopoverCard = styled.div`
   .tip {
     margin: 10px 0 0;
     font-size: 12.5px;
-    color: #c5cde6;
+    color: var(--studio-ink-muted);
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
 const ProducerDockBar = styled.nav`
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   padding: 6px 10px;
   border-radius: 18px;
-  background: rgba(20, 24, 38, 0.92);
+  background: var(--studio-surface-glass-strong);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(245, 184, 100, 0.32);
-  box-shadow: 0 10px 30px rgba(8, 10, 20, 0.55);
+  border: 1px solid var(--studio-border);
+  box-shadow: var(--studio-shadow);
   flex-wrap: wrap;
   justify-content: center;
 `
 
 const ProducerIdentityBtn = styled.button`
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(31, 37, 58, 0.85);
+  border: 1px solid rgba(235, 202, 152, 0.14);
+  background: var(--studio-surface-raised);
   border-radius: 12px;
-  padding: 4px 10px 4px 6px;
+  padding: 4px 11px 4px 6px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   cursor: pointer;
-  color: #f4f6fc;
-  font-family: inherit;
-  transition: border-color 0.15s ease-out, background-color 0.15s ease-out;
+  color: var(--studio-ink);
+  font-family: var(--font-sans);
+  transition: border-color 150ms ease, background-color 150ms ease, transform var(--dur-press) var(--ease-press);
 
-  &:hover {
-    border-color: #f5b864;
-    background: rgba(43, 50, 76, 0.95);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--studio-border-strong);
+      background: #332c25;
+    }
+  }
+
+  &:active {
+    transform: scale(0.97);
+    transition-duration: 0ms;
   }
 
   .avatar-frame {
     width: 32px;
     height: 32px;
-    border-radius: 9px;
-    background: #d8dce8;
+    border-radius: 8px;
+    background: #e6dfd2;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    position: relative;
 
     img {
       width: 24px;
@@ -144,17 +170,18 @@ const ProducerIdentityBtn = styled.button`
     line-height: 1.15;
 
     .name {
-      font-size: 12.5px;
+      font-family: var(--font-display);
+      font-size: 13px;
       font-weight: 700;
-      color: #ffffff;
+      color: var(--studio-ink);
     }
 
     .status {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       font-size: 11px;
-      color: #8eead8;
+      color: var(--studio-sage);
       margin-top: 2px;
 
       &::before {
@@ -162,7 +189,7 @@ const ProducerIdentityBtn = styled.button`
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: #42eacb;
+        background: var(--studio-sage);
       }
     }
   }
@@ -171,62 +198,78 @@ const ProducerIdentityBtn = styled.button`
 const DockDivider = styled.div`
   width: 1px;
   height: 26px;
-  background: rgba(255, 255, 255, 0.12);
-  margin: 0 3px;
+  background: var(--studio-border);
+  margin: 0 2px;
 `
 
 const HuddleDockBtn = styled.button`
   appearance: none;
-  border: 1px solid rgba(245, 184, 100, 0.65);
-  background: linear-gradient(135deg, rgba(245, 184, 100, 0.26), rgba(66, 234, 203, 0.16));
-  color: #fff2d6;
+  border: 1px solid var(--studio-border-strong);
+  background: var(--studio-accent);
+  color: #151210;
   border-radius: 12px;
-  padding: 7px 12px;
-  font-family: inherit;
-  font-size: 12.5px;
+  min-height: 40px;
+  padding: 0 14px;
+  font-family: var(--font-display);
+  font-size: 13px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, opacity 0.15s ease-out;
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease,
+    transform var(--dur-press) var(--ease-press);
 
-  &:hover:not(:disabled) {
-    border-color: #ffd599;
-    background: linear-gradient(135deg, rgba(245, 184, 100, 0.38), rgba(66, 234, 203, 0.24));
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled) {
+      background: var(--studio-accent-bright);
+    }
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+    transition-duration: 0ms;
   }
 
   &:disabled {
-    opacity: 0.52;
+    opacity: 0.56;
     cursor: default;
   }
 `
 
 const DockIconBtn = styled.button<{ $active?: boolean }>`
   appearance: none;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 11px;
-  border: 1px solid ${(p) => (p.$active ? 'rgba(245, 184, 100, 0.65)' : 'rgba(255, 255, 255, 0.08)')};
-  background: ${(p) => (p.$active ? 'rgba(245, 184, 100, 0.18)' : 'rgba(31, 37, 58, 0.8)')};
-  color: ${(p) => (p.$active ? '#ffd599' : '#d6dcf2')};
+  border: 1px solid ${(p) => (p.$active ? 'var(--studio-border-strong)' : 'rgba(235, 202, 152, 0.12)')};
+  background: ${(p) => (p.$active ? 'var(--studio-accent-soft)' : 'var(--studio-surface-raised)')};
+  color: ${(p) => (p.$active ? 'var(--studio-accent-bright)' : 'var(--studio-ink-muted)')};
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: border-color 0.14s ease-out, background-color 0.14s ease-out, color 0.14s ease-out;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease,
+    transform var(--dur-press) var(--ease-press);
 
-  &:hover {
-    border-color: #f5b864;
-    background: rgba(45, 52, 80, 0.95);
-    color: #fff3db;
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--studio-border-strong);
+      background: #332c25;
+      color: var(--studio-ink);
+    }
+  }
+
+  &:active {
+    transform: scale(0.94);
+    transition-duration: 0ms;
   }
 `
 
 const Title = styled.h3`
   font-size: 17px;
   margin: 0 0 8px;
-  color: #fff3db;
+  color: var(--studio-ink);
 `
 
 const RoomName = styled.div`
@@ -238,13 +281,15 @@ const RoomName = styled.div`
   h3 {
     font-size: 17px;
     margin: 0;
-    color: #fff3db;
+    color: var(--studio-ink);
   }
 `
 
 export default function HelperButtonGroup() {
   const [showControlGuide, setShowControlGuide] = useState(false)
   const [showSimulator, setShowSimulator] = useState(false)
+  const [sfxEnabled, setSfxEnabled] = useState(() => studioSfx.isEnabled())
+
   const playerName = useAppSelector((state) => state.user.playerName)
   const playerTexture = useAppSelector((state) => state.user.playerTexture)
   const showJoystick = useAppSelector((state) => state.user.showJoystick)
@@ -256,13 +301,19 @@ export default function HelperButtonGroup() {
   const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
   const dispatch = useAppDispatch()
 
+  useEffect(() => {
+    return studioSfx.subscribe(setSfxEnabled)
+  }, [])
+
   const runScenario = (sc: 'idle' | 'production' | 'rendering' | 'celebrate' | 'alert') => {
+    studioSfx.play('tap')
     const game = phaserGame.scene.keys.game as Game
     game?.network?.triggerDemoScenario(sc)
     setShowSimulator(false)
   }
 
   const startTeamHuddle = () => {
+    studioSfx.play('tap')
     const game = phaserGame.scene.keys.game as Game
     game?.network?.triggerHuddle()
   }
@@ -270,7 +321,7 @@ export default function HelperButtonGroup() {
   return (
     <DockContainer>
       {showSimulator && (
-        <PopoverCard>
+        <PopoverCard role="dialog" aria-label="Floor simulator">
           <IconButton
             aria-label="Close floor simulator"
             className="close"
@@ -280,39 +331,45 @@ export default function HelperButtonGroup() {
             <CloseIcon fontSize="small" />
           </IconButton>
           <RoomName>
-            <Avatar style={{ width: 32, height: 32, fontSize: 13, background: getColorByString(roomName) }}>
+            <Avatar
+              style={{
+                width: 32,
+                height: 32,
+                fontSize: 13,
+                background: getColorByString(roomName),
+              }}
+            >
               {getAvatarString(roomName)}
             </Avatar>
-            <h3>Floor Simulator</h3>
+            <h3>Floor simulator</h3>
           </RoomName>
-          <div style={{ fontSize: 12.5, color: '#b8c0dc', marginBottom: 10 }}>
-            <ArrowRightIcon fontSize="small" style={{ verticalAlign: 'middle' }} /> WS:{' '}
-            <strong>{wsConnection}</strong> · 30 FPS Cap{' '}
-            {lowPower ? '· Low-Power Active' : ''}
+          <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)', marginBottom: 10 }}>
+            Connection: <strong>{wsConnection}</strong> — 30 fps cap
+            {lowPower ? ' — low-power active' : ''}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('idle')}>
-              Morning Idle &amp; Coffee Lounge
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('idle')}>
+              Morning idle and coffee lounge
             </Button>
-            <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('production')}>
-              Active Cut (Marcus + Chloe)
+            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('production')}>
+              Active cut (Marcus and Chloe)
             </Button>
-            <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('rendering')}>
-              Devon FFmpeg (Low-Power Mode)
+            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('rendering')}>
+              Devon FFmpeg render (low-power)
             </Button>
             <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('celebrate')}>
-              All Agents Done Celebration
+              All agents done celebration
             </Button>
             <Button size="small" variant="outlined" color="error" onClick={() => runScenario('alert')}>
-              Maya Pre-Flight QA Alert
+              Maya pre-flight QA alert
             </Button>
           </div>
         </PopoverCard>
       )}
 
       {showControlGuide && (
-        <PopoverCard>
-          <Title>Studio Controls</Title>
+        <PopoverCard role="dialog" aria-label="Studio controls">
+          <Title>Studio controls</Title>
           <IconButton
             aria-label="Close control guide"
             className="close"
@@ -323,38 +380,41 @@ export default function HelperButtonGroup() {
           </IconButton>
           <ul style={{ margin: '4px 0', paddingLeft: 18, lineHeight: 1.65 }}>
             <li>
-              <strong>W, A, S, D / Arrows</strong> to walk across all 5 rooms
+              <strong>WASD or Arrows</strong> to walk across all 5 rooms
             </li>
             <li>
-              <strong>E</strong> to sit down (when facing any chair)
+              <strong>E</strong> to sit down when facing any chair
             </li>
             <li>
-              <strong>R</strong> to inspect an Agent Computer or Intake Whiteboard
+              <strong>R</strong> to inspect an agent computer or whiteboard
             </li>
             <li>
-              <strong>Click any AI Agent</strong> (or nameplate) to view Skills &amp; Console
+              <strong>Click any agent</strong> to inspect skills, XP, and live tasks
             </li>
             <li>
-              <strong>Scroll Wheel</strong> to zoom smoothly (razor-sharp labels at all zooms)
+              <strong>Scroll wheel</strong> to zoom in or out
             </li>
             <li>
-              <strong>Enter / ESC</strong> to toggle Studio Chat &amp; Huddles drawer
+              <strong>Enter / Esc</strong> to open or close Studio Chat
             </li>
           </ul>
           <p className="tip">
             <LightbulbIcon fontSize="small" color="primary" />
-            <span>Type /discuss, /idea, or /creator directly in Studio Chat!</span>
+            <span>Use /discuss, /idea, or /creator inside Studio Chat.</span>
           </p>
         </PopoverCard>
       )}
 
-      {/* Gather-Style Centered Producer Dock Bar */}
+      {/* Warm Espresso Gather-Style Centered Producer Dock */}
       <ProducerDockBar aria-label="Producer studio controls">
-        <Tooltip title="Customize Producer Avatar & Name">
+        <Tooltip title="Edit producer profile and avatar">
           <ProducerIdentityBtn
             type="button"
-            aria-label="Customize Producer Avatar"
-            onClick={() => dispatch(setAvatarDialogOpen(true))}
+            aria-label="Edit producer profile"
+            onClick={() => {
+              studioSfx.play('tap')
+              dispatch(setAvatarDialogOpen(true))
+            }}
           >
             <div className="avatar-frame">
               <img src={AVATAR_IMG[playerTexture] || AdamImg} alt={playerName} />
@@ -366,46 +426,48 @@ export default function HelperButtonGroup() {
           </ProducerIdentityBtn>
         </Tooltip>
 
-        <DockDivider />
+        <DockDivider aria-hidden="true" />
 
         <Tooltip
           title={
             activeHuddle
               ? 'Team huddle currently in progress'
-              : 'Bring idle agents together to brainstorm & share skills'
+              : 'Gather idle agents to brainstorm ideas and share skills'
           }
         >
           <span>
             <HuddleDockBtn
               type="button"
-              aria-label="Start agent huddle"
+              aria-label="Start team huddle"
               disabled={huddlePending || Boolean(activeHuddle)}
               onClick={startTeamHuddle}
             >
-              <GroupsIcon style={{ fontSize: 18, color: '#f5b864' }} />
-              <span>{activeHuddle ? 'Huddle Live' : huddlePending ? 'Gathering...' : 'Huddle'}</span>
+              <GroupsIcon style={{ fontSize: 18 }} />
+              <span>{activeHuddle ? 'Huddle live' : huddlePending ? 'Gathering...' : 'Start huddle'}</span>
             </HuddleDockBtn>
           </span>
         </Tooltip>
 
-        <Tooltip title="Studio Whiteboard, Intake & Huddle Log">
+        <Tooltip title="Studio whiteboard, intake, and huddle log">
           <DockIconBtn
             type="button"
             aria-label="Open studio whiteboard"
-            onClick={() =>
+            onClick={() => {
+              studioSfx.play('tap')
               dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'ideas' }))
-            }
+            }}
           >
             <DashboardCustomizeIcon fontSize="small" />
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title="Simulate Studio Floor States">
+        <Tooltip title="Simulate studio floor states">
           <DockIconBtn
             type="button"
             aria-label="Toggle floor simulator"
             $active={showSimulator}
             onClick={() => {
+              studioSfx.play('tap')
               setShowSimulator(!showSimulator)
               setShowControlGuide(false)
             }}
@@ -414,11 +476,12 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title="Fit Entire Studio Map">
+        <Tooltip title="Fit entire studio map">
           <DockIconBtn
             type="button"
             aria-label="Fit entire studio map"
             onClick={() => {
+              studioSfx.play('tap')
               const game = phaserGame.scene.keys.game as Game
               game?.fitEntireStudio()
             }}
@@ -427,11 +490,14 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title="Switch Golden-Hour Day / Warm-Lamp Night">
+        <Tooltip title={backgroundMode === BackgroundMode.DAY ? 'Switch to warm-lamp night' : 'Switch to golden-hour day'}>
           <DockIconBtn
             type="button"
             aria-label="Switch day or night lighting"
-            onClick={() => dispatch(toggleBackgroundMode())}
+            onClick={() => {
+              studioSfx.play('toggle')
+              dispatch(toggleBackgroundMode())
+            }}
           >
             {backgroundMode === BackgroundMode.DAY ? (
               <DarkModeIcon fontSize="small" />
@@ -441,12 +507,26 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title={showJoystick ? 'Hide Touch D-Pad' : 'Show Touch D-Pad'}>
+        <Tooltip title={sfxEnabled ? 'Mute studio sound effects' : 'Enable subtle studio sound effects'}>
+          <DockIconBtn
+            type="button"
+            aria-label={sfxEnabled ? 'Mute studio sound effects' : 'Enable subtle studio sound effects'}
+            $active={sfxEnabled}
+            onClick={() => studioSfx.toggle()}
+          >
+            {sfxEnabled ? <VolumeUpIcon fontSize="small" /> : <VolumeOffIcon fontSize="small" />}
+          </DockIconBtn>
+        </Tooltip>
+
+        <Tooltip title={showJoystick ? 'Hide touch joystick' : 'Show touch joystick'}>
           <DockIconBtn
             type="button"
             aria-label={showJoystick ? 'Hide touch joystick' : 'Show touch joystick'}
             $active={showJoystick}
-            onClick={() => dispatch(setShowJoystick(!showJoystick))}
+            onClick={() => {
+              studioSfx.play('toggle')
+              dispatch(setShowJoystick(!showJoystick))
+            }}
           >
             {showJoystick ? (
               <VideogameAssetOffIcon fontSize="small" />
@@ -456,12 +536,13 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title="Studio Controls Guide">
+        <Tooltip title="Studio controls guide">
           <DockIconBtn
             type="button"
             aria-label="Toggle controls guide"
             $active={showControlGuide}
             onClick={() => {
+              studioSfx.play('tap')
               setShowControlGuide(!showControlGuide)
               setShowSimulator(false)
             }}

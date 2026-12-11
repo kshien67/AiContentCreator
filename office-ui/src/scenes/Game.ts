@@ -11,13 +11,8 @@ import AgentNPC from '../characters/AgentNPC'
 import PlayerSelector from '../characters/PlayerSelector'
 import AtmosphereFX from './AtmosphereFX'
 import StudioNetwork, { HUDDLE_STARTED, STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
-import {
-  OverlayActor,
-  overlayBridge,
-  OverlayComputerBadge,
-  OverlayRoomPlaque,
-  OverlayToast,
-} from '../services/OverlayBridge'
+import { overlayBridge, OverlayActor, OverlayComputerBadge, OverlayRoomPlaque, OverlayToast } from '../services/OverlayBridge'
+import { studioSfx } from '../services/StudioSfx'
 import { BackgroundMode } from '../types/BackgroundMode'
 import { PlayerBehavior } from '../types/PlayerBehavior'
 import store from '../stores'
@@ -255,6 +250,7 @@ export default class Game extends Phaser.Scene {
     this.huddleTimers = []
 
     this.huddlePlaying = true
+    studioSfx.play('huddle')
     store.dispatch(
       setActiveHuddle({
         id: huddle.id,
@@ -325,13 +321,14 @@ export default class Game extends Phaser.Scene {
       })
 
       if (huddle.idea_created) {
+        studioSfx.play('saved')
         const leadNpc = this.agentMap.get(huddle.participants[0])
         if (leadNpc) {
           this.atmosphere.spawnLearningToast(
             leadNpc.x,
             leadNpc.y - 18,
-            `NEW IDEA SAVED: ${huddle.idea_created.id}`,
-            '#42eacb'
+            `New idea saved: ${huddle.idea_created.id}`,
+            '#58b882'
           )
         }
         store.dispatch(
