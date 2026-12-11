@@ -206,13 +206,7 @@ async def ws_state(websocket: WebSocket) -> None:
 # ------------------------------------------------------------------ optional static UI mount
 _DIST_DIR: Path = paths.ROOT / "office-ui" / "dist"
 if _DIST_DIR.is_dir():
-    _ASSETS_DIR = _DIST_DIR / "assets"
-    if _ASSETS_DIR.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="office-assets")
-
-    @app.get("/")
-    def serve_index():
-        return FileResponse(str(_DIST_DIR / "index.html"))
+    app.mount("/", StaticFiles(directory=str(_DIST_DIR), html=True), name="office-ui")
 
 
 def main() -> None:

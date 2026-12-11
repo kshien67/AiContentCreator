@@ -1,6 +1,6 @@
 # Simmer & Cut Studio
 
-Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.12**, **FastAPI**, and a **Gather.town-style 2D Top-Down Pixel-Art Virtual Office** (**React + HTML5 Pixel Canvas**).
+Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.12**, **FastAPI**, and a **Gather.town-style 2D Pixel-Art Virtual Office** adapted from open-source [**SkyOffice**](https://github.com/kevinshen56714/SkyOffice) (**Phaser 3 + React + MUI + Custom 5-Department Tiled Map & LimeZu Pixel Tilesets**).
 
 ---
 
@@ -74,11 +74,11 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 .\scripts\start_office.ps1 -Dev
 ```
 
-#### Virtual Office Highlights
-- **Gather.town 2D Top-Down Pixel-Art Studio**: Warm hardwood plank floor, dark patterned department carpet pods, central checkered-tile Coffee Cafe, pink cherry blossom tree, outdoor grass & sparkling river courtyard nook, hex-tile Briefing Boardroom with glowing center display, and ping-pong/foosball corner.
-- **Walkable Producer Avatar + 5 Animated AI Agents**: Walk around with **WASD / Arrow keys** or **Click-to-Walk**, trigger Gather proximity spotlights near any desk, and watch agents type at dual monitors, stroll to the Coffee Cafe when `IDLE`, celebrate `DONE`, or raise pulsing red `[✕]` alert bubbles on `ERROR`.
-- **Live Top Desk-Cam Cards & Dark-Navy Gather Sidebar**: Collapsible webcam-style pixel portrait cards with corner sprite stickers, bottom Gather player dock & minimap, and a live **Studio Chat** drawer supporting `/idea`, `/creator`, and `/demo` slash commands synced directly with `config/*.json`.
-- **FFmpeg Performance Guardrail**: Lightweight 2D pixel canvas locked to **30 FPS**; automatically enters **Low-Power Mode** (pauses water sparkles, cherry blossom petals, and coffee steam, drops DPR to `1`, slows desk-cam refresh) whenever Devon is `WORKING`.
+#### Virtual Office Highlights (SkyOffice Phaser 3 Edition)
+- **Authentic Pixel-Art Tiled Office (`46 x 34` tiles)**: Built from SkyOffice's Phaser 3 engine, real LimeZu `Modern_Office` / `FloorAndGround` / `Generic` / `Basement` PNG tilesets, animated 4-directional RPG character spritesheets (`adam`, `ash`, `lucy`, `nancy`), and animated parallax Day/Night pixel sky clouds.
+- **Custom 5-Department Floor Plan**: Dedicated rooms sized for **Elena** (Research Library), **Marcus** (Screening Room), **Devon** (Editing Bay with primary + render-node rigs), **Chloe** (Design Studio), **Maya** (Growth & Social Ops), plus a **Briefing Boardroom** and a full-width **Central Coffee & Pool Atrium** (`scripts/generate_skyoffice_map.py`).
+- **Interactive SkyOffice Controls & UI**: Walk with **WASD / Arrow keys**, press **`E`** to sit on any chair, press **`R`** at any agent computer to open their **Workstation Console** (`ComputerDialog`) or at any whiteboard to open **Studio Intake & Playbook** (`WhiteboardDialog`), click any AI agent directly, switch avatars via `LoginDialog`, or press **`Enter`** to run `/idea`, `/creator`, and `/demo` commands inside SkyOffice's `Chat` box.
+- **FFmpeg Performance Guardrail**: Phaser locked to **30 FPS**; automatically pauses parallax cloud animations (**Low-Power Mode**) whenever `office_state.json` reports Devon is `WORKING`.
 
 ### 3. CLI State Bus & Tests
 
