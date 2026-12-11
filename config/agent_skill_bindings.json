@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "source_repo": "coreyhaines31/marketingskills",
+  "context_file": ".agents/product-marketing.md",
+  "agents": {
+    "elena": {
+      "role": "Head of Research & Strategy",
+      "skills": [
+        {
+          "id": "content-strategy",
+          "label": "Content Strategy",
+          "tier": "primary",
+          "role_usage": "Topic clusters, series arcs, weekly editorial prioritization, and turning raw creator research into shootable blueprints."
+        },
+        {
+          "id": "marketing-psychology",
+          "label": "Marketing Psychology",
+          "tier": "primary",
+          "role_usage": "Behavioral hook design, curiosity gaps, anchoring, and save/share triggers backed by mental models."
+        },
+        {
+          "id": "pricing",
+          "label": "Pricing Strategy",
+          "tier": "primary",
+          "role_usage": "RM cost-per-serving value framing, meal-vs-delivery anchoring, and budget recipe series positioning."
+        },
+        {
+          "id": "ab-testing",
+          "label": "A/B Testing",
+          "tier": "primary",
+          "role_usage": "Structured hook, pacing, and format experiments with rolling 10-post baseline comparisons and retirement thresholds."
+        }
+      ]
+    },
+    "maya": {
+      "role": "Social Media & Ops Manager",
+      "skills": [
+        {
+          "id": "copywriting",
+          "label": "Copywriting",
+          "tier": "primary",
+          "role_usage": "Scroll-stopping Instagram caption hooks, scannable ingredient/cost blocks, and save-trigger CTAs without AI filler."
+        },
+        {
+          "id": "seo-audit",
+          "label": "SEO Audit",
+          "tier": "primary",
+          "role_usage": "Social search keyword alignment, hashtag/bio hygiene, and diagnosing reach or discoverability drops."
+        },
+        {
+          "id": "ai-seo",
+          "label": "AI SEO",
+          "tier": "primary",
+          "role_usage": "Structured recipe formatting and entity clarity so posts & companion guides surface in AI answers and IG search."
+        },
+        {
+          "id": "programmatic-seo",
+          "label": "Programmatic SEO",
+          "tier": "primary",
+          "role_usage": "Repeatable templated recipe formats ('RM[X] [Dish] in [Y] Min') scaled cleanly without repetitive thin captions."
+        }
+      ]
+    },
+    "marcus": {
+      "role": "Creative Director",
+      "skills": [
+        {
+          "id": "marketing-psychology",
+          "label": "Marketing Psychology",
+          "tier": "shared",
+          "role_usage": "0.5-second sensory pattern interrupts, Zeigarnik open loops, and retention-driven cut pacing in edl.json."
+        },
+        {
+          "id": "content-strategy",
+          "label": "Content Strategy",
+          "tier": "shared",
+          "role_usage": "Matching each Reel's narrative arc to the active content pillar and Day-N series continuity."
+        }
+      ]
+    },
+    "chloe": {
+      "role": "Art Director",
+      "skills": [
+        {
+          "id": "copywriting",
+          "label": "Copywriting",
+          "tier": "shared",
+          "role_usage": "3–5 word punchy, concrete cover headlines locked inside the 1080x1080 center profile-grid safe square."
+        },
+        {
+          "id": "ab-testing",
+          "label": "A/B Testing",
+          "tier": "shared",
+          "role_usage": "Testing cover headline framing (price-led vs time-led vs dish-led) against click & view-through rates."
+        },
+        {
+          "id": "frontend-design",
+          "label": "Frontend Design",
+          "tier": "shared",
+          "role_usage": "Intentional typography hierarchy, contrast legibility, and distinctive visual framing on covers."
+        }
+      ]
+    },
+    "devon": {
+      "role": "Senior Video Editor",
+      "skills": [
+        {
+          "id": "ui-animation",
+          "label": "UI Animation",
+          "tier": "shared",
+          "role_usage": "Disciplined easing curves, micro-zoom motion smoothness, and rhythmic caption reveal timing."
+        }
+      ]
+    }
+  }
+}

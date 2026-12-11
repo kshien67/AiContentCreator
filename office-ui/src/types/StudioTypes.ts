@@ -97,10 +97,22 @@ export interface HuddleRecord {
   created_at: string
 }
 
+export interface EquippedSkillItem {
+  id: string
+  label: string
+  tier: 'primary' | 'shared'
+  role_usage: string
+  version?: string | null
+  description?: string
+  installed: boolean
+  path?: string | null
+}
+
 export interface SkillsDoc {
   version: number
   updated_at: string | null
   agents: Record<AgentId, AgentSkillProfile>
+  equipped_skills?: Record<AgentId, EquippedSkillItem[]>
   recent_discussions: HuddleRecord[]
 }
 

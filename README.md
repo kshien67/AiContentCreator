@@ -26,6 +26,7 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   └── studio_discussions.py     # Hybrid Gemini 2.5 Flash + local agent huddles & skill XP engine
 ├── config/
 │   ├── settings.yaml.example     # Template for API keys, Telegram, IG Graph & R2 settings
+│   ├── agent_skill_bindings.json # Per-agent marketing & design SKILL.md bindings
 │   ├── creators_watchlist.json   # Dynamic creator watchlist (Office UI, Telegram, or manual edit)
 │   ├── my_ideas.json             # Queued cooking ideas (auto-categorized: quick_meal | budget | series_story)
 │   └── series_state.json         # Persistent multi-episode challenge tracker
@@ -34,7 +35,8 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── jsonstore.py              # Cross-process FileLock + atomic temp-file JSON writer
 │   ├── paths.py                  # Canonical studio paths (override via SIMMER_ROOT)
 │   ├── schemas.py                # Pydantic v2 contracts for shared JSON documents
-│   └── settings.py               # YAML loader + SIMMER__<SECTION>__<KEY> env overrides
+│   ├── settings.py               # YAML loader + SIMMER__<SECTION>__<KEY> env overrides
+│   └── skill_loader.py           # Loads bound SKILL.md playbooks + .agents/product-marketing.md into prompts
 ├── memory/
 │   ├── hook_library.json         # Weighted hook & pacing templates
 │   ├── creative_playbook.json    # Self-updating editorial rules learned from IG metrics & huddles
@@ -110,6 +112,16 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 | **FrontendDesign** (`frontend-design`) | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design) | `~/.gemini/config/skills/frontend-design/SKILL.md` | Distinctive, non-templated visual direction, layout hierarchy, and intentional typography |
 | **UIAnimation** (`ui-animation`) | [mblode/agent-skills](https://github.com/mblode/agent-skills/tree/main/skills/ui-animation) | `~/.gemini/config/skills/ui-animation/SKILL.md` | Spring physics, easing curves, micro-interactions, motion performance, and reduced-motion discipline |
 | **Superpowers** | Antigravity Agent Marketplace (`antigravity-plugins-partners/plugin/superpowers`) | Agent Marketplace Plugin | Structured brainstorming, step-by-step planning, systematic debugging, and code review workflows |
+| **Content Strategy** (`content-strategy`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/content-strategy/SKILL.md` | **Elena (Primary)**, Marcus (Shared) — Topic clusters, series arcs, editorial calendars |
+| **Marketing Psychology** (`marketing-psychology`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/marketing-psychology/SKILL.md` | **Elena (Primary)**, Marcus (Shared) — Behavioral hooks, curiosity gaps, anchoring, save/share triggers |
+| **Pricing Strategy** (`pricing`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/pricing/SKILL.md` | **Elena (Primary)** — RM cost-per-serving framing and meal-vs-delivery value anchoring |
+| **A/B Testing** (`ab-testing`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/ab-testing/SKILL.md` | **Elena (Primary)**, Chloe (Shared) — Hook/pacing/cover experiments against rolling 10-post baselines |
+| **Copywriting** (`copywriting`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/copywriting/SKILL.md` | **Maya (Primary)**, Chloe (Shared) — Concrete IG captions, save-trigger CTAs, and 3–5 word cover headlines |
+| **SEO Audit** (`seo-audit`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/seo-audit/SKILL.md` | **Maya (Primary)** — Social search keyword alignment, hashtag hygiene, and reach diagnostics |
+| **AI SEO** (`ai-seo`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/ai-seo/SKILL.md` | **Maya (Primary)** — Structured entity clarity for AI answers and discovery search |
+| **Programmatic SEO** (`programmatic-seo`) | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | `~/.gemini/config/skills/programmatic-seo/SKILL.md` | **Maya (Primary)** — Scalable templated recipe series (`RM[X] [Dish] in [Y] Min`) without thin repetition |
+
+> Shared studio positioning lives in [`.agents/product-marketing.md`](.agents/product-marketing.md); per-agent runtime bindings live in [`config/agent_skill_bindings.json`](config/agent_skill_bindings.json) and are loaded via [`core/skill_loader.py`](core/skill_loader.py) + displayed on each agent's Virtual Office workstation console.
 
 ---
 

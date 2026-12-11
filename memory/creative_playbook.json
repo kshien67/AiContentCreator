@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-11T08:59:20+08:00",
+  "updated_at": "2026-12-11T10:04:47+08:00",
   "rules": {
     "reel_length_sec": {
       "min": 25,
@@ -50,7 +50,8 @@
     "Seed playbook. Elena rewrites these rules after each daily learning retrospective once real Instagram metrics exist.",
     "Alternate overhead tripod and handheld close-up cuts every 1.5–1.8s on one-pan noodle reels.",
     "Include exact spoon measurements in the first 4 caption lines to boost recipe-card save rate.",
-    "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners."
+    "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners.",
+    "Hold sauce pours steady for 0.8s on tripod/handheld so Chloe's blur filter extracts a sharp hero frame."
   ],
   "learning_history": [
     {
@@ -84,6 +85,17 @@
       ],
       "topic": "RM9 10-minute creamy tom yum pasta",
       "rule": "Pair price + time ('RM9 · 10 MIN') inside the 1080x1080 center grid safe square on weekday dinners."
+    },
+    {
+      "ts": "2026-12-11T10:04:47+08:00",
+      "source": "agent_huddle:local",
+      "participants": [
+        "marcus",
+        "chloe",
+        "maya"
+      ],
+      "topic": "Serialized Day-N honey soy butter chicken",
+      "rule": "Hold sauce pours steady for 0.8s on tripod/handheld so Chloe's blur filter extracts a sharp hero frame."
     }
   ]
 }

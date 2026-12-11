@@ -10,6 +10,7 @@ import NearMeIcon from '@mui/icons-material/NearMe'
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import GroupsIcon from '@mui/icons-material/Groups'
+import MenuBookIcon from '@mui/icons-material/MenuBook'
 import Tooltip from '@mui/material/Tooltip'
 
 import AdamImg from '../images/login/Adam_login.png'
@@ -185,6 +186,7 @@ export default function ComputerDialog() {
   const bp = AGENT_BLUEPRINTS[selectedId] || AGENT_BLUEPRINTS.elena
   const agState = officeState.agents[bp.id]
   const skillProfile = skillsDoc?.agents?.[bp.id]
+  const equippedSkills = skillsDoc?.equipped_skills?.[bp.id] || []
   const status = agState?.status || 'IDLE'
   const xpProgress = skillProfile ? skillProfile.xp % 100 : 0
 
@@ -326,6 +328,59 @@ export default function ComputerDialog() {
               <Alert severity="error" variant="outlined">
                 <strong>Error log:</strong> {agState.last_error}
               </Alert>
+            )}
+
+            {equippedSkills.length > 0 && (
+              <SectionBox>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 8,
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <h4 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <MenuBookIcon style={{ fontSize: 15, color: 'var(--studio-sage)' }} />
+                    <span>Equipped playbook skills</span>
+                  </h4>
+                  <span style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)' }}>
+                    Injected into {bp.name}&apos;s prompts
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  {equippedSkills.map((sk) => (
+                    <Tooltip
+                      key={sk.id}
+                      title={`${sk.role_usage}${sk.version ? ` (v${sk.version})` : ''}`}
+                      arrow
+                    >
+                      <Chip
+                        size="small"
+                        label={
+                          sk.tier === 'primary'
+                            ? `${sk.label} · Primary`
+                            : `${sk.label} · Shared`
+                        }
+                        variant="outlined"
+                        style={{
+                          borderColor:
+                            sk.tier === 'primary'
+                              ? 'rgba(88, 184, 130, 0.58)'
+                              : 'rgba(235, 202, 152, 0.34)',
+                          color: sk.tier === 'primary' ? '#d7f7e4' : 'var(--studio-ink-muted)',
+                          background:
+                            sk.tier === 'primary'
+                              ? 'var(--studio-sage-soft)'
+                              : 'rgba(255, 255, 255, 0.03)',
+                        }}
+                      />
+                    </Tooltip>
+                  ))}
+                </div>
+              </SectionBox>
             )}
 
             <SectionBox>

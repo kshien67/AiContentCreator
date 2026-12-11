@@ -20,7 +20,7 @@ import re
 from typing import Any, Optional
 
 from agents import state_manager
-from core import intake, paths, settings
+from core import intake, paths, settings, skill_loader
 from core.jsonstore import locked_json, now_iso, read_json
 
 AGENT_IDS = ("elena", "marcus", "devon", "chloe", "maya")
@@ -225,7 +225,9 @@ def get_skills_doc() -> dict[str, Any]:
         with locked_json(paths.AGENT_SKILLS_FILE, doc) as saved:
             saved.clear()
             saved.update(doc)
-    return doc
+    enriched = dict(doc)
+    enriched["equipped_skills"] = skill_loader.get_all_equipped_skills()
+    return enriched
 
 
 def _build_custom_local_huddle(
@@ -300,6 +302,15 @@ def _try_gemini_huddle(
     currency = settings.get("studio.currency", "RM")
     model_name = settings.get("gemini.model", "gemini-2.5-flash")
 
+    equipped_lines = []
+    for pid in participants:
+        eq = skill_loader.get_agent_equipped_skills(pid)
+        if eq:
+            labels = ", ".join(f"{s['label']} ({s['tier']})" for s in eq)
+            equipped_lines.append(f"- {pid}: {labels}")
+    equipped_summary = "\n".join(equipped_lines) or "- Standard studio roles"
+    marketing_ctx = skill_loader.load_product_marketing_context()[:1200]
+
     prompt = f"""You are simulating a brief, energetic creative huddle inside "Simmer & Cut Studio" (an AI cooking Instagram Reels agency).
 Participants (use exact lowercase ids): {participants}
 Roles:
@@ -308,6 +319,12 @@ Roles:
 - devon: Senior Video Editor (FFmpeg micro-zoom, ASMR cooking sound, -20dB BGM ducking, captions)
 - chloe: Art Director (appetite-appeal cover frame, 1080x1080 center-safe bold typography)
 - maya: Social Media & Ops Manager (save-trigger captions, Day-N series continuity, Pre-Flight QA)
+
+Equipped Marketing & Design Playbook Skills:
+{equipped_summary}
+
+Product Marketing Context:
+{marketing_ctx}
 
 Context:
 - Currency: {currency}, Language: English, Audio: Pure cooking ASMR + BGM

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-11T08:59:20+08:00",
+  "updated_at": "2026-12-11T10:04:47+08:00",
   "ideas": [
     {
       "id": "IDEA-001",
@@ -32,6 +32,16 @@
       "created_at": "2026-12-11T08:59:20+08:00",
       "blueprint": null,
       "cost_hint": "RM9"
+    },
+    {
+      "id": "IDEA-004",
+      "concept": "Day 2 cooking crispy honey soy butter chicken to win my girl over",
+      "category": "series_story",
+      "notes": "Hold the honey-butter glaze pour steady for 0.8s for both 00:00 hook and crisp cover.jpg.",
+      "status": "queued",
+      "added_via": "agent_huddle",
+      "created_at": "2026-12-11T10:04:47+08:00",
+      "blueprint": null
     }
   ]
 }
