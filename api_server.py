@@ -17,8 +17,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from agents import state_manager, studio_discussions
+from agents import researcher, state_manager, studio_discussions
 from core import intake, paths, settings
+from core.jsonstore import read_json
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
 
@@ -60,6 +61,11 @@ class HuddleIn(BaseModel):
     topic: Optional[str] = None
     participants: Optional[list[str]] = None
     location: Optional[Literal["coffee_atrium", "boardroom"]] = None
+
+
+class ScanIn(BaseModel):
+    dry_run: bool = False
+    include_retrospective: bool = True
 
 
 class AgentStatusIn(BaseModel):
@@ -211,6 +217,28 @@ def trigger_agent_huddle(body: Optional[HuddleIn] = None) -> dict:
     return {
         "huddle": record,
         "skills": studio_discussions.get_skills_doc(),
+    }
+
+
+@app.get("/api/hooks")
+def get_hook_library() -> dict:
+    return read_json(paths.HOOK_LIBRARY_FILE, {"version": 1, "templates": []}) or {
+        "version": 1,
+        "templates": [],
+    }
+
+
+@app.post("/api/scan")
+async def trigger_elena_scan(body: Optional[ScanIn] = None) -> dict:
+    req = body or ScanIn()
+    result = await asyncio.to_thread(
+        researcher.run_scan,
+        dry_run=req.dry_run,
+        include_retrospective=req.include_retrospective,
+    )
+    return {
+        "scan": result,
+        "state": state_manager.get_state(),
     }
 
 

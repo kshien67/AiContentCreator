@@ -12,6 +12,7 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ForumIcon from '@mui/icons-material/Forum'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import LightbulbIcon from '@mui/icons-material/Lightbulb'
+import TravelExploreIcon from '@mui/icons-material/TravelExplore'
 
 import phaserGame from '../PhaserGame'
 import Game from '../scenes/Game'
@@ -133,6 +134,7 @@ export default function WhiteboardDialog() {
 
   const [huddleTopic, setHuddleTopic] = useState('')
   const [huddleLocation, setHuddleLocation] = useState<'coffee_atrium' | 'boardroom'>('boardroom')
+  const [scanRunning, setScanRunning] = useState(false)
 
   const loadIntake = useCallback(async () => {
     try {
@@ -152,6 +154,36 @@ export default function WhiteboardDialog() {
     dispatch(closeWhiteboardDialog())
     await game?.network?.triggerHuddle(huddleTopic.trim() || undefined, undefined, huddleLocation)
     setHuddleTopic('')
+  }
+
+  const handleRunElenaScan = async () => {
+    if (scanRunning) return
+    setScanRunning(true)
+    setNotice(null)
+    studioSfx.play('tap')
+    try {
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dry_run: false, include_retrospective: true }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Elena scan failed')
+      studioSfx.play('saved')
+      setNotice(data.scan?.summary || 'Elena research scan finished.')
+      dispatch(
+        pushChatMessage({
+          author: 'Elena',
+          createdAt: Date.now(),
+          content: data.scan?.summary || 'Research scan finished.',
+        })
+      )
+      loadIntake()
+    } catch (err: any) {
+      setNotice(`Error: ${err.message}`)
+    } finally {
+      setScanRunning(false)
+    }
   }
 
   useEffect(() => {
@@ -292,6 +324,16 @@ export default function WhiteboardDialog() {
             >
               Series and floor
             </Button>
+            <Button
+              size="small"
+              variant="contained"
+              color="secondary"
+              startIcon={<TravelExploreIcon />}
+              disabled={scanRunning}
+              onClick={handleRunElenaScan}
+            >
+              {scanRunning ? 'Elena scanning...' : 'Run Elena scan'}
+            </Button>
           </div>
         </div>
 
@@ -359,15 +401,21 @@ export default function WhiteboardDialog() {
                       gap: 4,
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong style={{ color: 'var(--studio-accent-bright)', fontFamily: 'monospace' }}>{idea.id}</strong>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <Chip label={idea.category} size="small" />
-                        {idea.cost_hint && <Chip label={idea.cost_hint} size="small" color="secondary" />}
+                        {idea.cost_hint && <Chip label={idea.cost_hint} size="small" color="primary" />}
+                        {idea.blueprint && <Chip label="Blueprint ready" size="small" color="secondary" variant="outlined" />}
                       </div>
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 500 }}>{idea.concept}</div>
-                    {idea.notes && <div style={{ fontSize: 12, color: '#9aa3c2' }}>{idea.notes}</div>}
+                    {idea.blueprint?.hook_text && (
+                      <div style={{ fontSize: 12.5, color: 'var(--studio-sage)', marginTop: 2 }}>
+                        Hook: &ldquo;{idea.blueprint.hook_text}&rdquo;
+                      </div>
+                    )}
+                    {idea.notes && <div style={{ fontSize: 12, color: 'var(--studio-ink-muted)' }}>{idea.notes}</div>}
                   </div>
                 ))
               )}

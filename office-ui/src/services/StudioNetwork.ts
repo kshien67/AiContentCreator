@@ -224,6 +224,23 @@ export default class StudioNetwork {
       await this.triggerHuddle(topic || undefined, undefined, 'boardroom')
       return
     }
+
+    if (raw.toLowerCase().startsWith('/scan')) {
+      this.agentReply('elena', 'Starting research, blueprint & learning scan...')
+      try {
+        const res = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dry_run: false, include_retrospective: true }),
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.detail || 'Error')
+        this.agentReply('elena', data.scan?.summary || 'Research scan complete.')
+      } catch {
+        this.agentReply('elena', 'Could not reach api_server.py for /scan.')
+      }
+      return
+    }
   }
 
   private agentReply(agentId: AgentId, text: string) {

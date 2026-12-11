@@ -22,8 +22,11 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 ├── .antigravity/
 │   └── sidecar.json              # Daily 09:00 Asia/Kuala_Lumpur scheduled learning sync
 ├── agents/
+│   ├── researcher.py             # Agent 1 (Elena): yt-dlp + OpenCV + Gemini Vision research, blueprints & retrospective
 │   ├── state_manager.py          # Process-safe atomic state bus (state/office_state.json)
 │   └── studio_discussions.py     # Hybrid Gemini 2.5 Flash + local agent huddles & skill XP engine
+├── comms/
+│   └── telegram_bot.py           # Two-way Telegram bot (Single Live Status Board + /creator, /idea, /scan, /series)
 ├── config/
 │   ├── settings.yaml.example     # Template for API keys, Telegram, IG Graph & R2 settings
 │   ├── agent_skill_bindings.json # Per-agent marketing & design SKILL.md bindings
@@ -88,7 +91,20 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 - **Warm Espresso Culinary Studio HUD, Motion & Opt-In SFX**: Styled in a cohesive Warm Espresso & Cast-Iron Studio palette (`Bricolage Grotesque` display + `Plus Jakarta Sans` UI) with interruptible sliding drawer transitions, GPU-animated tab pills, origin-scaled popovers, tactile press physics, and a muted-by-default Web Audio sound toggle (`StudioSfx.ts`). Walk with **WASD / Arrow keys**, press **`E`** to sit on any chair, press **`R`** at any agent computer to inspect their **Workstation Console & Skills** (`ComputerDialog`) or at any whiteboard to open **Studio Intake, Huddles & Playbook** (`WhiteboardDialog`), toggle the collapsible left **Chat & Huddles Drawer** (`Enter` / `ESC`) to run `/discuss`, `/idea`, `/creator`, and `/demo`, or use the centered bottom **Producer Dock** for instant Huddles, Day/Night lighting, Studio SFX, Fit Studio, and Floor Simulation.
 - **FFmpeg Performance Guardrail**: Phaser locked to **30 FPS**; automatically pauses dust motes, steam wisps, footstep puffs, and parallax cloud animations (**Low-Power Mode**) whenever `office_state.json` reports Devon is `WORKING` (and respects `prefers-reduced-motion`).
 
-### 3. CLI State Bus & Tests
+### 3. Elena Research Scan & Two-Way Telegram Bot (Phase 2)
+
+```powershell
+# Run Elena's creator scan + idea blueprinting + Playbook retrospective (add --dry-run for offline test)
+.venv\Scripts\python.exe -m agents.researcher --scan --dry-run
+
+# Preview the Live Floor Status Board locally without a Telegram token
+.venv\Scripts\python.exe -m comms.telegram_bot --preview-board
+
+# Launch the two-way Telegram bot (requires telegram.bot_token + telegram.chat_id in config/settings.yaml)
+.venv\Scripts\python.exe -m comms.telegram_bot
+```
+
+### 4. CLI State Bus & Tests
 
 ```powershell
 # Inspect or drive live floor state from the terminal
@@ -128,7 +144,7 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 ## Build Roadmap
 
 - [x] **Phase 1** — Studio Scaffold, Configs, Atomic State Bus & Antigravity Sidecar
+- [x] **Phase 2** — Two-Way Telegram Bot (`comms/telegram_bot.py`) & Elena Research/Learning Engine (`agents/researcher.py`)
 - [x] **Phase 5** — SkyOffice Phaser 3 Virtual Office with Warm Lighting, Shadows & Autonomous Agent Discussions (`api_server.py` + `office-ui/`)
-- [ ] **Phase 2** — Two-Way Telegram Bot & Elena (Researcher + Learning Engine)
 - [ ] **Phase 3** — Production Floor: Marcus (Director), Devon (FFmpeg Editor) & Chloe (Art Director)
 - [ ] **Phase 4** — Maya (Pre-Flight QA Gate, R2 + IG Graph Auto-Publisher) & `orchestrator.py`
