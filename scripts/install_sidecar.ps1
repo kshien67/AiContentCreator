@@ -14,8 +14,15 @@ if (-not (Test-Path (Join-Path $ProjectRoot "orchestrator.py"))) {
 }
 
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
-Copy-Item -Force $Source (Join-Path $TargetDir "sidecar.json")
-Write-Host "Installed sidecar -> $TargetDir\sidecar.json"
+
+# Rewrite paths dynamically so the sidecar works from any cloned directory on another laptop
+$cfg = Get-Content -Raw -Encoding UTF8 $Source | ConvertFrom-Json
+$cfg.args[1] = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+$cfg.args[2] = Join-Path $ProjectRoot "orchestrator.py"
+$cfg.env.SIMMER_ROOT = $ProjectRoot
+$cfg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 (Join-Path $TargetDir "sidecar.json")
+
+Write-Host "Installed sidecar -> $TargetDir\sidecar.json (SIMMER_ROOT=$ProjectRoot)"
 Write-Host ""
 Write-Host "Enable it by adding this to $env:USERPROFILE\.gemini\config\config.json:"
 Write-Host '  { "sidecars": { "simmer_daily_studio_learning_sync": { "enabled": true } } }'

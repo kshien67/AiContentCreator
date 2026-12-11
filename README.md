@@ -93,8 +93,8 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 #### Virtual Office Highlights (SkyOffice Phaser 3 Edition)
 - **Seam-Free Pixel-Art Tiled Office (`58 x 34` tiles)**: Built from SkyOffice's Phaser 3 engine, real LimeZu `Modern_Office` / `FloorAndGround` / `Generic` / `Basement` PNG tilesets with **1px extruded tilemaps** + charcoal floor foundation (eliminating WebGL subpixel seam lines at every zoom), animated 4-directional RPG agent sprites, and dual-layer Day/Night pixel clouds with twinkling night stars.
 - **Observer Click-and-Drag Camera & Floor Radar (`Game.ts` + `StudioMiniMap.tsx`)**: Clean Director/Observer mode (no cluttering player avatar)—freely **click-and-drag** anywhere with smooth momentum inertia, scroll-wheel zoom toward cursor, click top-bar agent chips to follow/inspect (`Free cam` releases lock), or use the collapsible bottom-right **Floor Radar** mini-map to jump straight to any department or the East Wing.
-- **Dedicated Recreation & Pantry Wing (`scripts/generate_skyoffice_map.py`)**: Expanded floorplate connecting the Central Coffee Atrium to a **Test Kitchen & Pantry** (induction wok, ramen counter, toaster, taste-test table), an **Indoor Badminton Court**, and a **Snooker & Hoops Lounge**.
-- **Real Arcade Physics, A\* Pathfinding & 15 Fun Activities (`NavGrid.ts`, `StudioCat.ts`, `StudioActivities.ts`)**: All 5 agents and **Mochi** the autonomous studio cat move via an 8-directional `NavGrid` A\* pathfinder and real Phaser Arcade Physics colliders against every wall, desk, table, vending machine, and teammate—never clipping through furniture! Includes **Snooker**, **Badminton**, **Wok Pan Flip**, **Spicy Ramen Sprint**, **Burnt Toast Rescue**, **Recipe Taste-Test**, **Wet Floor Slip + Mop Cleanup**, **Paper-Ball Hoops**, **Espresso Break**, **Vending Snack Shake**, **Watering Plants**, **Whiteboard Sketch**, **360° Swivel Chair Spin**, **Late-Night Sofa Nap**, and **Petting Mochi** (autonomous or clickable via the **Fun moment** dock menu and props).
+- **Dedicated Recreation & Pantry Wing (`scripts/generate_skyoffice_map.py`)**: Expanded floorplate connecting the Central Coffee Atrium to a **Test Kitchen & Pantry** (checkered ceramic floor, subway-tile backsplash & floating spice shelf, stainless double-door fridge, butcher-block counter with sink, glowing induction wok, ramen station, espresso maker, toaster & taste-test table), an **Indoor Badminton Court**, and a **Snooker & Hoops Lounge**, each labeled by wall-mounted walnut & brass signboards.
+- **Real Arcade Physics, A\* Pathfinding, 16 Fun Activities & Victory Party (`NavGrid.ts`, `StudioCat.ts`, `StudioActivities.ts`)**: All 5 agents and **Mochi** the autonomous studio cat move via an 8-directional `NavGrid` A\* pathfinder with frame-rate-independent Phaser Arcade Physics (`fixedStep: false`) and real colliders against every wall, desk, table, and teammate. Includes **Victory Party 🥂** (ballistic confetti cannons, popping champagne corks/flutes & dancing Mochi whenever Maya finishes or all 5 agents hit `DONE`), **Snooker** (felt-accurate rack break & corner-pocket sinks), **Badminton** (color-rimmed rackets with swing arcs), **Wok Pan Flip**, **Spicy Ramen Sprint**, **Burnt Toast Rescue**, **Recipe Taste-Test**, **Wet Floor Slip + Mop Cleanup**, **Paper-Ball Hoops**, **Espresso Break**, **Vending Snack Shake**, **Watering Plants**, **Whiteboard Sketch**, **360° Swivel Chair Spin**, **Late-Night Sofa Nap**, and **Petting Mochi**. Huddles never interrupt `WORKING` agents—busy teammates stay locked at their desks while idle coworkers can still chat in the lounge or boardroom.
 - **3-Mood Cinematic Lighting & Live Pipeline VFX (`Background.ts` + `AtmosphereFX.ts`)**: Cycles between **Morning Daylight**, **Golden Hour Simmer**, and **Late-Night Edit Suite** via smooth `650ms` cross-fades, window sunbeams/floor bounces, 44 twinkling night stars, 13 tungsten Edison lamps, desk work floor auras, active monitor scanline shimmers, golden Bézier handoff spark arcs, SVG work progress rings, and glowing huddle floor halos.
 - **Tactile Espresso HUD, 60 FPS Motion & FFmpeg Guardrail**: Runs at a smooth **60 FPS** with interruptible popovers/drawers, a GPU-translated segmented whiteboard tab bar, odometer numeric transitions, opt-in Web Audio SFX (`StudioSfx.ts`), and split Vite chunks (`phaser`, `ui-vendor`). Automatically activates **Low-Power Mode** (pausing ambient FX, particle animations, and fun activities) whenever `office_state.json` reports Devon is `WORKING` on FFmpeg (or when `prefers-reduced-motion` is enabled).
 
@@ -155,6 +155,101 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 # Run test suite
 .venv\Scripts\python.exe -m pytest -q
 ```
+
+---
+
+## Continue Working on Another Laptop
+
+Follow these steps to pick up right where you left off on a new Windows (or macOS/Linux) machine.
+
+### Prerequisites on the New Laptop
+- **Git** installed and signed into GitHub (`kshien67/AiContentCreator`)
+- **Python 3.12+** (recommended with [`uv`](https://docs.astral.sh/uv/) for fast virtualenvs)
+- **Node.js 18+** & `npm` (to rebuild `office-ui/`)
+- **Optional:** System **FFmpeg** on `PATH` (bundled `imageio-ffmpeg` works out of the box if absent), and **Ollama** (`gemma3:4b`) if running local AI without a Gemini API key
+
+### 1. Clone the Repository & Open Workspace
+
+```powershell
+git clone https://github.com/kshien67/AiContentCreator.git simmer-and-cut-studio
+Set-Location simmer-and-cut-studio
+```
+
+> Open `simmer-and-cut-studio` as your active workspace folder in Antigravity / your IDE.
+
+### 2. Rebuild Python & Virtual Office Environments
+
+Generated build folders (`.venv/`, `office-ui/node_modules/`, `office-ui/dist/`) are excluded from Git, so recreate them locally once:
+
+```powershell
+# Python 3.12 virtual environment + dependencies
+uv venv --python 3.12 .venv
+uv pip install -r requirements.txt --python .venv\Scripts\python.exe
+
+# Optional: only needed if you want to run headless Playwright UI verification on the new laptop
+.venv\Scripts\playwright.exe install chromium
+
+# Frontend build (TypeScript + Vite + Phaser 3 bundle)
+Push-Location office-ui
+npm.cmd install
+npm.cmd run build
+Pop-Location
+```
+
+### 3. Transfer or Recreate Private Local Files (Excluded from Git for Security)
+
+For security, secrets and large local media are **never** pushed to GitHub (see [`.gitignore`](.gitignore)):
+
+| Local Item | How to Restore on the New Laptop |
+|---|---|
+| `config/settings.yaml` | Copy securely from your original laptop (USB/password manager), **or** run `Copy-Item config\settings.yaml.example config\settings.yaml` and fill in `gemini.api_key`, `telegram.bot_token`, `telegram.chat_id`, `instagram.*`, and `storage.*`. |
+| `assets/bgm/` *(optional)* | Copy any background `.mp3`/`.wav` tracks you placed in `assets/bgm/` (`!assets/bgm/README.md` is already in Git). |
+| `inbox/` *(optional)* | Copy raw unedited video folders if you have works-in-progress, or generate a fresh test project with `scripts\create_sample_project.py`. |
+| `~/.gemini/config/skills/` *(optional)* | Copy `~/.gemini/config/skills/` from your original machine or reinstall the skills listed in the table below so Antigravity/local agents find every `SKILL.md`. |
+
+### 4. Re-install the Daily 09:00 Scheduled Sidecar (Optional)
+
+If you use Antigravity's unattended `09:00 Asia/Kuala_Lumpur` daily sync, run the portable installer on the new laptop (it automatically rewrites `.venv` and `SIMMER_ROOT` paths to match the new folder):
+
+```powershell
+.\scripts\install_sidecar.ps1
+```
+
+Then enable `"simmer_daily_studio_learning_sync": { "enabled": true }` under `"sidecars"` in `~/.gemini/config/config.json`.
+
+### 5. Verify & Launch
+
+```powershell
+# 1. Confirm full test suite passes on the new laptop
+.venv\Scripts\python.exe -m pytest -q
+
+# 2. (Optional) Generate synthetic sample footage + run full 4-agent dry-run pipeline
+.venv\Scripts\python.exe scripts\create_sample_project.py
+.venv\Scripts\python.exe orchestrator.py --project sample_honey_garlic_chicken --dry-run --no-whisper
+
+# 3. Launch FastAPI + Virtual Office at http://127.0.0.1:8765
+.\scripts\start_office.ps1
+```
+
+### 6. Keeping Both Laptops in Sync
+
+- **Always pulled from Git (`origin main`):** all Python agents (`agents/*.py`), orchestrator, API server, Telegram bot, `office-ui/src/` + map assets, `.agents/product-marketing.md`, `config/*.json` (`creators_watchlist.json`, `my_ideas.json`, `series_state.json`, `agent_skill_bindings.json`), `memory/*.json` (`hook_library.json`, `creative_playbook.json`, `agent_skills.json`, `analytics_log.json`), and all `tests/`.
+- **Always stays machine-local (`.gitignore`):** `config/settings.yaml`, `.venv/`, `office-ui/node_modules/`, `office-ui/dist/`, `inbox/` clips, `workspace/`, `output/`, `logs/`, `state/office_state.json`, and `state/orchestrator_state.json`.
+
+**Daily workflow when switching laptops:**
+
+```powershell
+# Before stopping on Laptop A:
+git status --short
+git add .
+git commit -m "Sync studio progress"
+git push origin main
+
+# Before starting on Laptop B:
+git pull origin main
+```
+
+> If you pulled frontend changes (`office-ui/src/`), run `Push-Location office-ui; npm.cmd run build; Pop-Location` (or `.\scripts\start_office.ps1 -Rebuild`).
 
 ---
 
