@@ -17,6 +17,7 @@ import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
 import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong'
 import VideogameAssetIcon from '@mui/icons-material/VideogameAsset'
 import VideogameAssetOffIcon from '@mui/icons-material/VideogameAssetOff'
+import ForumIcon from '@mui/icons-material/Forum'
 
 import phaserGame from '../PhaserGame'
 import Game from '../scenes/Game'
@@ -53,7 +54,7 @@ const Wrapper = styled.div`
   color: #eee;
   background: #222639;
   box-shadow: 0px 6px 20px #00000080;
-  border: 1px solid rgba(66, 234, 203, 0.25);
+  border: 1px solid rgba(245, 184, 100, 0.3);
   border-radius: 16px;
   padding: 16px 36px 16px 18px;
   display: flex;
@@ -102,7 +103,7 @@ const RoomName = styled.div`
 
 const StyledFab = styled(Fab)`
   &:hover {
-    color: #42eacb;
+    color: #f5b864;
   }
 `
 
@@ -114,6 +115,8 @@ export default function HelperButtonGroup() {
   const roomName = useAppSelector((state) => state.studio.roomName)
   const wsConnection = useAppSelector((state) => state.studio.wsConnection)
   const lowPower = useAppSelector((state) => state.studio.officeState.low_power_mode)
+  const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
+  const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
   const dispatch = useAppDispatch()
 
   const runScenario = (sc: 'idle' | 'production' | 'rendering' | 'celebrate' | 'alert') => {
@@ -122,12 +125,22 @@ export default function HelperButtonGroup() {
     setShowSimulator(false)
   }
 
+  const startTeamHuddle = () => {
+    const game = phaserGame.scene.keys.game as Game
+    game?.network?.triggerHuddle()
+  }
+
   return (
     <Backdrop>
       <div className="wrapper-group">
         {showSimulator && (
           <Wrapper>
-            <IconButton className="close" onClick={() => setShowSimulator(false)} size="small">
+            <IconButton
+              aria-label="Close floor simulator"
+              className="close"
+              onClick={() => setShowSimulator(false)}
+              size="small"
+            >
               <CloseIcon />
             </IconButton>
             <RoomName>
@@ -136,10 +149,10 @@ export default function HelperButtonGroup() {
               </Avatar>
               <h3>Floor Simulator</h3>
             </RoomName>
-            <div style={{ fontSize: 13, color: '#9aa3c2', marginBottom: 10 }}>
+            <div style={{ fontSize: 13, color: '#b8c0dc', marginBottom: 10 }}>
               <ArrowRightIcon fontSize="small" style={{ verticalAlign: 'middle' }} /> WS:{' '}
               <strong>{wsConnection}</strong> · 30 FPS Cap{' '}
-              {lowPower ? '· ⚡ Low-Power Active' : ''}
+              {lowPower ? '· Low-Power Active' : ''}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('idle')}>
@@ -152,10 +165,10 @@ export default function HelperButtonGroup() {
                 Devon FFmpeg (Low-Power Mode)
               </Button>
               <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('celebrate')}>
-                All Agents Done Celebration ✓
+                All Agents Done Celebration
               </Button>
               <Button size="small" variant="outlined" color="error" onClick={() => runScenario('alert')}>
-                Maya Pre-Flight QA Alert !
+                Maya Pre-Flight QA Alert
               </Button>
             </div>
           </Wrapper>
@@ -164,7 +177,12 @@ export default function HelperButtonGroup() {
         {showControlGuide && (
           <Wrapper>
             <Title>Controls</Title>
-            <IconButton className="close" onClick={() => setShowControlGuide(false)} size="small">
+            <IconButton
+              aria-label="Close control guide"
+              className="close"
+              onClick={() => setShowControlGuide(false)}
+              size="small"
+            >
               <CloseIcon />
             </IconButton>
             <ul style={{ margin: '4px 0', paddingLeft: 18, lineHeight: 1.6 }}>
@@ -178,7 +196,7 @@ export default function HelperButtonGroup() {
                 <strong>R</strong> to inspect an Agent Computer or Intake Whiteboard
               </li>
               <li>
-                <strong>Click any AI Agent</strong> to open their Workstation Console
+                <strong>Click any AI Agent</strong> to view Skills, XP &amp; Workstation
               </li>
               <li>
                 <strong>Scroll Wheel</strong> to zoom in / out
@@ -188,23 +206,41 @@ export default function HelperButtonGroup() {
               </li>
             </ul>
             <p className="tip">
-              <LightbulbIcon fontSize="small" color="secondary" />
-              <span>Type /idea or /creator directly in Studio Chat!</span>
+              <LightbulbIcon fontSize="small" color="primary" />
+              <span>Type /discuss, /idea, or /creator directly in Studio Chat!</span>
             </p>
           </Wrapper>
         )}
       </div>
 
       <ButtonGroup>
+        <Tooltip title={activeHuddle ? 'Huddle currently in progress' : 'Start Agent Huddle & Brainstorm'}>
+          <span>
+            <StyledFab
+              size="small"
+              aria-label="Start agent huddle"
+              disabled={huddlePending || Boolean(activeHuddle)}
+              onClick={startTeamHuddle}
+            >
+              <ForumIcon />
+            </StyledFab>
+          </span>
+        </Tooltip>
+
         <Tooltip title={showJoystick ? 'Hide Touch D-Pad' : 'Show Touch D-Pad'}>
-          <StyledFab size="small" onClick={() => dispatch(setShowJoystick(!showJoystick))}>
+          <StyledFab
+            size="small"
+            aria-label={showJoystick ? 'Hide touch joystick' : 'Show touch joystick'}
+            onClick={() => dispatch(setShowJoystick(!showJoystick))}
+          >
             {showJoystick ? <VideogameAssetOffIcon /> : <VideogameAssetIcon />}
           </StyledFab>
         </Tooltip>
 
-        <Tooltip title="Studio Intake & Playbook Whiteboard">
+        <Tooltip title="Studio Intake, Huddles & Playbook Whiteboard">
           <StyledFab
             size="small"
+            aria-label="Open studio whiteboard"
             onClick={() =>
               dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'ideas' }))
             }
@@ -216,6 +252,7 @@ export default function HelperButtonGroup() {
         <Tooltip title="Simulate Studio Floor States">
           <StyledFab
             size="small"
+            aria-label="Toggle floor simulator"
             onClick={() => {
               setShowSimulator(!showSimulator)
               setShowControlGuide(false)
@@ -228,6 +265,7 @@ export default function HelperButtonGroup() {
         <Tooltip title="Fit Entire Studio Map">
           <StyledFab
             size="small"
+            aria-label="Fit entire studio map"
             onClick={() => {
               const game = phaserGame.scene.keys.game as Game
               game?.fitEntireStudio()
@@ -238,7 +276,11 @@ export default function HelperButtonGroup() {
         </Tooltip>
 
         <Tooltip title="Change Producer Avatar">
-          <StyledFab size="small" onClick={() => dispatch(setAvatarDialogOpen(true))}>
+          <StyledFab
+            size="small"
+            aria-label="Change producer avatar"
+            onClick={() => dispatch(setAvatarDialogOpen(true))}
+          >
             <PersonOutlineIcon />
           </StyledFab>
         </Tooltip>
@@ -246,6 +288,7 @@ export default function HelperButtonGroup() {
         <Tooltip title="Control Guide">
           <StyledFab
             size="small"
+            aria-label="Toggle control guide"
             onClick={() => {
               setShowControlGuide(!showControlGuide)
               setShowSimulator(false)
@@ -255,8 +298,12 @@ export default function HelperButtonGroup() {
           </StyledFab>
         </Tooltip>
 
-        <Tooltip title="Switch Day / Night Sky Theme">
-          <StyledFab size="small" onClick={() => dispatch(toggleBackgroundMode())}>
+        <Tooltip title="Switch Golden-Hour Day / Warm-Lamp Night">
+          <StyledFab
+            size="small"
+            aria-label="Switch day or night lighting"
+            onClick={() => dispatch(toggleBackgroundMode())}
+          >
             {backgroundMode === BackgroundMode.DAY ? <DarkModeIcon /> : <LightModeIcon />}
           </StyledFab>
         </Tooltip>

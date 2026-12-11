@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "updated_at": null,
+  "agents": {
+    "elena": {
+      "level": 1,
+      "xp": 40,
+      "discussions_count": 0,
+      "skills": [
+        { "name": "Hook Pattern Mining", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
+        { "name": "Budget Cost Breakdown", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+      ]
+    },
+    "marcus": {
+      "level": 1,
+      "xp": 40,
+      "discussions_count": 0,
+      "skills": [
+        { "name": "0.5s Sensory Payoff", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
+        { "name": "Mixed-Angle Continuity", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+      ]
+    },
+    "devon": {
+      "level": 1,
+      "xp": 40,
+      "discussions_count": 0,
+      "skills": [
+        { "name": "FFmpeg Micro-Zoom", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
+        { "name": "ASMR BGM Ducking", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+      ]
+    },
+    "chloe": {
+      "level": 1,
+      "xp": 40,
+      "discussions_count": 0,
+      "skills": [
+        { "name": "Appetite Frame Scoring", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
+        { "name": "1080x1080 Grid Typography", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+      ]
+    },
+    "maya": {
+      "level": 1,
+      "xp": 40,
+      "discussions_count": 0,
+      "skills": [
+        { "name": "Pre-Flight QA Gate", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" },
+        { "name": "Save-Trigger Captions", "level": 1, "xp": 20, "learned_from": "core", "learned_at": "2026-12-10T00:00:00+08:00" }
+      ]
+    }
+  },
+  "used_local_seeds": [],
+  "recent_discussions": []
+}

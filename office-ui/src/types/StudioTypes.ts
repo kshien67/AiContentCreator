@@ -54,6 +54,56 @@ export interface IChatMessage {
   content: string
 }
 
+export interface AgentSkillItem {
+  name: string
+  level: number
+  xp: number
+  learned_from: string
+  learned_at: string | null
+}
+
+export interface AgentSkillProfile {
+  level: number
+  xp: number
+  discussions_count: number
+  skills: AgentSkillItem[]
+}
+
+export interface HuddleTurn {
+  speaker: AgentId
+  text: string
+}
+
+export interface SkillGainRecord {
+  agent_id: AgentId
+  skill_name: string
+  skill_level: number
+  agent_level: number
+  learned_from: string
+  is_new: boolean
+  xp: number
+}
+
+export interface HuddleRecord {
+  id: string
+  topic: string
+  location: 'coffee_atrium' | 'boardroom'
+  participants: AgentId[]
+  turns: HuddleTurn[]
+  idea_created?: { id: string; concept: string; category: string } | null
+  playbook_rule_added?: string | null
+  skills_gained: SkillGainRecord[]
+  source: 'gemini' | 'local'
+  created_at: string
+}
+
+export interface SkillsDoc {
+  version: number
+  updated_at: string | null
+  agents: Record<AgentId, AgentSkillProfile>
+  recent_discussions: HuddleRecord[]
+}
+
 export interface AgentBlueprint {
   id: AgentId
   name: string

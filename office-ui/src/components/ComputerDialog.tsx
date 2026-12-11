@@ -8,6 +8,9 @@ import Alert from '@mui/material/Alert'
 import CloseIcon from '@mui/icons-material/Close'
 import NearMeIcon from '@mui/icons-material/NearMe'
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import GroupsIcon from '@mui/icons-material/Groups'
+import Tooltip from '@mui/material/Tooltip'
 
 import AdamImg from '../images/login/Adam_login.png'
 import AshImg from '../images/login/Ash_login.png'
@@ -58,7 +61,7 @@ const Wrapper = styled.div`
   flex-direction: column;
   gap: 16px;
   box-shadow: 0px 10px 30px #0000008f;
-  border: 1px solid rgba(66, 234, 203, 0.25);
+  border: 1px solid rgba(245, 184, 100, 0.3);
 
   .close {
     position: absolute;
@@ -143,10 +146,22 @@ export default function ComputerDialog() {
   const dispatch = useAppDispatch()
   const selectedId = useAppSelector((state) => state.computer.selectedAgentId)
   const officeState = useAppSelector((state) => state.studio.officeState)
+  const skillsDoc = useAppSelector((state) => state.studio.skillsDoc)
+  const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
+  const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
 
   const bp = AGENT_BLUEPRINTS[selectedId] || AGENT_BLUEPRINTS.elena
   const agState = officeState.agents[bp.id]
+  const skillProfile = skillsDoc?.agents?.[bp.id]
   const status = agState?.status || 'IDLE'
+  const xpProgress = skillProfile ? skillProfile.xp % 100 : 0
+
+  const startAgentHuddle = () => {
+    const game = phaserGame.scene.keys.game as Game
+    const teammates = AGENT_ORDER.filter((id) => id !== bp.id).slice(0, 2)
+    dispatch(closeComputerDialog())
+    game?.network?.triggerHuddle(undefined, [bp.id, ...teammates], 'coffee_atrium')
+  }
 
   const statusColor =
     status === 'WORKING'
@@ -232,6 +247,18 @@ export default function ComputerDialog() {
             >
               Walk to Room
             </Button>
+
+            <Button
+              variant="contained"
+              color="primary"
+              size="small"
+              startIcon={<GroupsIcon />}
+              fullWidth
+              disabled={huddlePending || Boolean(activeHuddle)}
+              onClick={startAgentHuddle}
+            >
+              {activeHuddle ? 'Huddle In Progress' : `Huddle with ${bp.name}`}
+            </Button>
           </ProfileCard>
 
           {/* Live Agent Telemetry & Controls */}
@@ -262,6 +289,63 @@ export default function ComputerDialog() {
                 <strong>Error Log:</strong> {agState.last_error}
               </Alert>
             )}
+
+            <SectionBox>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                }}
+              >
+                <h4 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <AutoAwesomeIcon style={{ fontSize: 15, color: '#f5b864' }} />
+                  <span>Agent Skills &amp; Peer Learning</span>
+                </h4>
+                {skillProfile && (
+                  <span style={{ fontSize: 12, color: '#f5b864', fontWeight: 700 }}>
+                    Level {skillProfile.level} · {skillProfile.xp} XP · {skillProfile.discussions_count}{' '}
+                    huddles
+                  </span>
+                )}
+              </div>
+
+              {skillProfile ? (
+                <>
+                  <LinearProgress
+                    variant="determinate"
+                    value={xpProgress}
+                    color="primary"
+                    style={{ height: 6, borderRadius: 4, marginBottom: 10 }}
+                  />
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {skillProfile.skills.map((sk) => (
+                      <Tooltip
+                        key={sk.name}
+                        title={`Learned from: ${sk.learned_from} · Skill XP: ${sk.xp}`}
+                        arrow
+                      >
+                        <Chip
+                          size="small"
+                          label={`${sk.name} · Lv.${sk.level}`}
+                          variant="outlined"
+                          style={{
+                            borderColor: 'rgba(245, 184, 100, 0.45)',
+                            color: '#ffe8c2',
+                            background: 'rgba(245, 184, 100, 0.08)',
+                          }}
+                        />
+                      </Tooltip>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: 13, color: '#9aa3c2' }}>
+                  Start a team huddle so {bp.name} can exchange creative skills with teammates.
+                </div>
+              )}
+            </SectionBox>
 
             <SectionBox>
               <h4>Current Output Files</h4>

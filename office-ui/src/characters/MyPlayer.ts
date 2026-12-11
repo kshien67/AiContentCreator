@@ -23,6 +23,7 @@ export default class MyPlayer extends Player {
   private playContainerBody: Phaser.Physics.Arcade.Body
   private chairOnSit?: Chair
   public joystickMovement?: JoystickMovement
+  private dustCooldown = 0
 
   constructor(
     scene: Phaser.Scene,
@@ -165,8 +166,15 @@ export default class MyPlayer extends Player {
         if (vx !== 0 || vy !== 0) {
           this.playContainerBody.velocity.setLength(speed)
         }
-        // Keep nameplate tightly locked to sprite in case of wall collision
+        // Keep nameplate & contact shadow tightly locked to sprite
         this.playerContainer.setPosition(this.x, this.y - 30)
+        this.syncShadow(false)
+        if ((vx !== 0 || vy !== 0) && this.dustCooldown <= 0) {
+          ;(this.scene as any).atmosphere?.spawnFootstepDust(this.x, this.y)
+          this.dustCooldown = 14
+        } else if (this.dustCooldown > 0) {
+          this.dustCooldown -= 1
+        }
 
         if (vx > 0) {
           this.play(`${this.playerTexture}_run_right`, true)
@@ -188,6 +196,7 @@ export default class MyPlayer extends Player {
       }
 
       case PlayerBehavior.SITTING: {
+        this.syncShadow(true)
         if (Phaser.Input.Keyboard.JustDown(keyE)) {
           if (this.anims.currentAnim) {
             const parts = this.anims.currentAnim.key.split('_')

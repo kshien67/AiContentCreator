@@ -29,6 +29,7 @@ SERIES_FILE = CONFIG_DIR / "series_state.json"
 HOOK_LIBRARY_FILE = MEMORY_DIR / "hook_library.json"
 PLAYBOOK_FILE = MEMORY_DIR / "creative_playbook.json"
 ANALYTICS_FILE = MEMORY_DIR / "analytics_log.json"
+AGENT_SKILLS_FILE = MEMORY_DIR / "agent_skills.json"
 
 OFFICE_STATE_FILE = STATE_DIR / "office_state.json"
 TELEGRAM_STATE_FILE = STATE_DIR / "telegram_state.json"

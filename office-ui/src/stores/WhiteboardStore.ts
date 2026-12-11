@@ -1,16 +1,18 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 
+export type WhiteboardTab = 'ideas' | 'creators' | 'huddles' | 'pipeline'
+
 export const whiteboardSlice = createSlice({
   name: 'whiteboard',
   initialState: {
     whiteboardDialogOpen: false,
     whiteboardId: null as string | null,
-    activeTab: 'ideas' as 'ideas' | 'creators' | 'pipeline',
+    activeTab: 'ideas' as WhiteboardTab,
   },
   reducers: {
     openWhiteboardDialog: (
       state,
-      action: PayloadAction<{ whiteboardId: string; tab?: 'ideas' | 'creators' | 'pipeline' }>
+      action: PayloadAction<{ whiteboardId: string; tab?: WhiteboardTab }>
     ) => {
       const game = (window as any).game?.scene?.keys?.game
       game?.disableKeys?.()
@@ -18,7 +20,7 @@ export const whiteboardSlice = createSlice({
       state.whiteboardId = action.payload.whiteboardId
       if (action.payload.tab) state.activeTab = action.payload.tab
     },
-    setWhiteboardTab: (state, action: PayloadAction<'ideas' | 'creators' | 'pipeline'>) => {
+    setWhiteboardTab: (state, action: PayloadAction<WhiteboardTab>) => {
       state.activeTab = action.payload
     },
     closeWhiteboardDialog: (state) => {

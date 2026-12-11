@@ -9,10 +9,16 @@ import Alert from '@mui/material/Alert'
 import CloseIcon from '@mui/icons-material/Close'
 import PauseIcon from '@mui/icons-material/Pause'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import ForumIcon from '@mui/icons-material/Forum'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import LightbulbIcon from '@mui/icons-material/Lightbulb'
 
+import phaserGame from '../PhaserGame'
+import Game from '../scenes/Game'
 import { useAppSelector, useAppDispatch } from '../hooks'
 import { closeWhiteboardDialog, setWhiteboardTab } from '../stores/WhiteboardStore'
 import { pushChatMessage } from '../stores/ChatStore'
+import { AGENT_BLUEPRINTS } from '../types/StudioTypes'
 
 const Backdrop = styled.div`
   position: fixed;
@@ -41,7 +47,7 @@ const Wrapper = styled.div`
   flex-direction: column;
   gap: 16px;
   box-shadow: 0px 10px 30px #0000008f;
-  border: 1px solid rgba(66, 234, 203, 0.25);
+  border: 1px solid rgba(245, 184, 100, 0.3);
 
   .close {
     position: absolute;
@@ -78,6 +84,9 @@ export default function WhiteboardDialog() {
   const dispatch = useAppDispatch()
   const activeTab = useAppSelector((state) => state.whiteboard.activeTab)
   const officeState = useAppSelector((state) => state.studio.officeState)
+  const skillsDoc = useAppSelector((state) => state.studio.skillsDoc)
+  const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
+  const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
 
   const [creators, setCreators] = useState<any[]>([])
   const [ideas, setIdeas] = useState<any[]>([])
@@ -90,15 +99,28 @@ export default function WhiteboardDialog() {
   const [handleOrUrl, setHandleOrUrl] = useState('')
   const [focusNote, setFocusNote] = useState('')
 
+  const [huddleTopic, setHuddleTopic] = useState('')
+  const [huddleLocation, setHuddleLocation] = useState<'coffee_atrium' | 'boardroom'>('boardroom')
+
   const loadIntake = useCallback(async () => {
     try {
       const [cRes, iRes] = await Promise.all([fetch('/api/creators'), fetch('/api/ideas')])
       if (cRes.ok) setCreators((await cRes.json()).creators || [])
       if (iRes.ok) setIdeas((await iRes.json()).ideas || [])
+      const game = phaserGame.scene.keys.game as Game
+      game?.network?.fetchSkills()
     } catch {
       // Offline preview
     }
   }, [])
+
+  const handleLaunchHuddle = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const game = phaserGame.scene.keys.game as Game
+    dispatch(closeWhiteboardDialog())
+    await game?.network?.triggerHuddle(huddleTopic.trim() || undefined, undefined, huddleLocation)
+    setHuddleTopic('')
+  }
 
   useEffect(() => {
     loadIntake()
@@ -219,6 +241,14 @@ export default function WhiteboardDialog() {
               onClick={() => dispatch(setWhiteboardTab('creators'))}
             >
               Creators ({creators.length})
+            </Button>
+            <Button
+              size="small"
+              variant={activeTab === 'huddles' ? 'contained' : 'outlined'}
+              color="primary"
+              onClick={() => dispatch(setWhiteboardTab('huddles'))}
+            >
+              Huddles &amp; Learning ({skillsDoc?.recent_discussions?.length || 0})
             </Button>
             <Button
               size="small"
@@ -375,9 +405,163 @@ export default function WhiteboardDialog() {
                         <div style={{ fontSize: 12, color: '#9aa3c2' }}>{c.focus_note}</div>
                       )}
                     </div>
-                    <IconButton size="small" onClick={() => handleToggleCreator(c)}>
+                    <IconButton
+                      size="small"
+                      aria-label={c.status === 'active' ? `Pause ${c.id}` : `Resume ${c.id}`}
+                      onClick={() => handleToggleCreator(c)}
+                    >
                       {c.status === 'active' ? <PauseIcon /> : <PlayArrowIcon />}
                     </IconButton>
+                  </div>
+                ))
+              )}
+            </CardPanel>
+          </ContentGrid>
+        )}
+
+        {activeTab === 'huddles' && (
+          <ContentGrid>
+            <CardPanel as="form" onSubmit={handleLaunchHuddle}>
+              <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ForumIcon fontSize="small" color="primary" />
+                <span>Launch Team Brainstorm</span>
+              </h4>
+              <div style={{ fontSize: 13, color: '#b8c0dc', lineHeight: 1.5 }}>
+                Agents walk together, discuss viral cooking hooks, save new concepts into{' '}
+                <code>my_ideas.json</code>, append rules to <code>creative_playbook.json</code>, and
+                level up skills.
+              </div>
+              <TextField
+                label="Optional Discussion Topic"
+                placeholder="e.g. RM9 10-minute crispy tofu rice bowl"
+                value={huddleTopic}
+                onChange={(e) => setHuddleTopic(e.target.value)}
+                size="small"
+                color="primary"
+                fullWidth
+              />
+              <TextField
+                select
+                label="Meeting Spot"
+                value={huddleLocation}
+                onChange={(e) =>
+                  setHuddleLocation(e.target.value as 'coffee_atrium' | 'boardroom')
+                }
+                size="small"
+                color="primary"
+                fullWidth
+              >
+                <MenuItem value="boardroom">Briefing Boardroom</MenuItem>
+                <MenuItem value="coffee_atrium">Central Coffee Atrium</MenuItem>
+              </TextField>
+              <Button
+                type="submit"
+                variant="contained"
+                color="primary"
+                disabled={huddlePending || Boolean(activeHuddle)}
+              >
+                {activeHuddle
+                  ? 'Huddle Playing on Floor...'
+                  : huddlePending
+                  ? 'Gathering Team...'
+                  : 'Gather Agents & Watch Live'}
+              </Button>
+            </CardPanel>
+
+            <CardPanel>
+              <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AutoAwesomeIcon fontSize="small" color="primary" />
+                <span>Recent Huddles &amp; Autonomous Learning</span>
+              </h4>
+              {!skillsDoc?.recent_discussions?.length ? (
+                <div style={{ color: '#9aa3c2', fontSize: 14 }}>
+                  No huddles logged yet. Click &ldquo;Gather Agents &amp; Watch Live&rdquo; or type{' '}
+                  <code>/discuss</code> in Studio Chat.
+                </div>
+              ) : (
+                [...skillsDoc.recent_discussions].reverse().map((hud) => (
+                  <div
+                    key={hud.id}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      background: '#242940',
+                      border: '1px solid rgba(245, 184, 100, 0.2)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong style={{ color: '#ffe3b5', fontSize: 14 }}>{hud.topic}</strong>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <Chip
+                          size="small"
+                          label={hud.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'}
+                        />
+                        <Chip
+                          size="small"
+                          color={hud.source === 'gemini' ? 'secondary' : 'default'}
+                          label={hud.source === 'gemini' ? 'Gemini AI' : 'Studio Brain'}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: '#b8c0dc' }}>
+                      Team:{' '}
+                      {hud.participants
+                        .map((pid) => AGENT_BLUEPRINTS[pid]?.name || pid)
+                        .join(', ')}
+                    </div>
+
+                    {hud.idea_created && (
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: '#7ef3dc',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <LightbulbIcon style={{ fontSize: 15 }} />
+                        <span>
+                          Saved <strong>{hud.idea_created.id}</strong>: {hud.idea_created.concept}
+                        </span>
+                      </div>
+                    )}
+
+                    {hud.playbook_rule_added && (
+                      <div style={{ fontSize: 12.5, color: '#d7dcf0' }}>
+                        <strong>Playbook Rule:</strong> {hud.playbook_rule_added}
+                      </div>
+                    )}
+
+                    {hud.skills_gained?.length > 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                        {hud.skills_gained.map((sg, idx) => (
+                          <Chip
+                            key={`${hud.id}-${idx}`}
+                            size="small"
+                            variant="outlined"
+                            label={`${AGENT_BLUEPRINTS[sg.agent_id]?.name || sg.agent_id} +${sg.skill_name} (Lv.${sg.skill_level})`}
+                            style={{
+                              borderColor: 'rgba(245, 184, 100, 0.45)',
+                              color: '#ffe3b5',
+                              fontSize: 11,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))
               )}

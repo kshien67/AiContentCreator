@@ -101,5 +101,7 @@ export default class Bootstrap extends Phaser.Scene {
   changeBackgroundMode(backgroundMode: BackgroundMode) {
     this.scene.stop('background')
     this.launchBackground(backgroundMode)
+    const game = this.scene.get('game') as any
+    game?.setLightingMode?.(backgroundMode)
   }
 }

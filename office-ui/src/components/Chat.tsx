@@ -42,21 +42,24 @@ const FabWrapper = styled.div`
 
 const ChatHeader = styled.div`
   position: relative;
-  height: 35px;
-  background: #000000a7;
+  height: 36px;
+  background: rgba(24, 27, 42, 0.92);
+  border: 1px solid rgba(245, 184, 100, 0.28);
+  border-bottom: none;
   border-radius: 10px 10px 0px 0px;
 
   h3 {
-    color: #fff;
+    color: #ffe8c2;
     margin: 7px;
-    font-size: 16px;
+    font-size: 14.5px;
+    font-weight: 600;
     text-align: center;
   }
 
   .close {
     position: absolute;
-    top: 0;
-    right: 0;
+    top: 1px;
+    right: 2px;
   }
 `
 
@@ -64,10 +67,11 @@ const ChatBox = styled(Box)`
   height: 100%;
   width: 100%;
   overflow: auto;
-  background: #2c2c2cc9;
-  backdrop-filter: blur(6px);
-  border: 1px solid #00000029;
-  padding: 4px 6px;
+  background: rgba(24, 27, 42, 0.84);
+  backdrop-filter: blur(8px);
+  border-left: 1px solid rgba(245, 184, 100, 0.24);
+  border-right: 1px solid rgba(245, 184, 100, 0.24);
+  padding: 6px 8px;
 `
 
 const MessageWrapper = styled.div`
@@ -101,12 +105,16 @@ const MessageWrapper = styled.div`
 `
 
 const InputWrapper = styled.form`
-  box-shadow: 10px 10px 10px #00000018;
-  border: 1px solid #42eacb;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(245, 184, 100, 0.55);
   border-radius: 0px 0px 10px 10px;
   display: flex;
   flex-direction: row;
-  background: linear-gradient(180deg, #000000c1, #242424c0);
+  background: rgba(20, 23, 36, 0.94);
+
+  &:focus-within {
+    border-color: #42eacb;
+  }
 `
 
 const InputTextField = styled(InputBase)`
@@ -256,7 +264,7 @@ export default function Chat() {
                 inputRef={inputRef}
                 autoFocus={focused}
                 fullWidth
-                placeholder="Enter to chat — or /idea, /creator, /demo"
+                placeholder="Enter to chat — /idea, /creator, /discuss, /demo"
                 value={inputValue}
                 onKeyDown={handleKeyDown}
                 onChange={(e) => setInputValue(e.target.value)}

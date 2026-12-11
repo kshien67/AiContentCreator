@@ -9,16 +9,20 @@ import '../characters/MyPlayer'
 import MyPlayer from '../characters/MyPlayer'
 import AgentNPC from '../characters/AgentNPC'
 import PlayerSelector from '../characters/PlayerSelector'
-import StudioNetwork, { STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
+import AtmosphereFX from './AtmosphereFX'
+import StudioNetwork, { HUDDLE_STARTED, STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
+import { BackgroundMode } from '../types/BackgroundMode'
 import { PlayerBehavior } from '../types/PlayerBehavior'
 import store from '../stores'
-import { setFocused, setShowChat } from '../stores/ChatStore'
+import { pushChatMessage, pushSystemMessage, setFocused, setShowChat } from '../stores/ChatStore'
+import { setActiveHuddle } from '../stores/StudioStore'
 import { NavKeys, Keyboard } from '../types/KeyboardState'
 import { phaserEvents } from '../events/EventCenter'
 import {
   AGENT_BLUEPRINTS,
   AGENT_ORDER,
   AgentId,
+  HuddleRecord,
   OfficeStateDoc,
 } from '../types/StudioTypes'
 
@@ -31,8 +35,28 @@ const ROOM_PLAQUES = [
   { label: 'Briefing Boardroom', tx: 35.5, ty: 20.6 },
 ]
 
+// Coordinated meeting spots where agents gather face-to-face during discussions!
+const HUDDLE_SPOTS: Record<
+  'coffee_atrium' | 'boardroom',
+  Array<{ x: number; y: number; facing: 'up' | 'down' | 'left' | 'right' }>
+> = {
+  coffee_atrium: [
+    { x: 468, y: 525, facing: 'right' },
+    { x: 540, y: 525, facing: 'left' },
+    { x: 504, y: 562, facing: 'up' },
+    { x: 504, y: 490, facing: 'down' },
+  ],
+  boardroom: [
+    { x: 1072, y: 812, facing: 'down' }, // Conference chair top-left
+    { x: 1136, y: 812, facing: 'down' }, // Conference chair top-center
+    { x: 1104, y: 904, facing: 'up' },   // Conference chair bottom-center
+    { x: 1200, y: 812, facing: 'down' }, // Conference chair top-right
+  ],
+}
+
 export default class Game extends Phaser.Scene {
   network!: StudioNetwork
+  atmosphere!: AtmosphereFX
   private cursors!: NavKeys
   private keyE!: Phaser.Input.Keyboard.Key
   private keyR!: Phaser.Input.Keyboard.Key
@@ -41,6 +65,9 @@ export default class Game extends Phaser.Scene {
   private playerSelector!: PlayerSelector
   private agentMap = new Map<AgentId, AgentNPC>()
   private agentComputers = new Map<AgentId, Computer>()
+  private huddlePlaying = false
+  private huddleTimers: Phaser.Time.TimerEvent[] = []
+  private autoHuddleTimer?: Phaser.Time.TimerEvent
 
   constructor() {
     super('game')
@@ -87,7 +114,11 @@ export default class Game extends Phaser.Scene {
     const groundLayer = this.map.createLayer('Ground', FloorAndGround)
     groundLayer.setCollisionByProperty({ collides: true })
 
-    // Spawn Producer (You) right in the Central Coffee & Break Atrium
+    // Initialize golden-hour daylight & warm-lamp night lighting BEFORE characters so contact shadows exist
+    const initialMode = store.getState().user.backgroundMode
+    this.atmosphere = new AtmosphereFX(this, initialMode)
+
+    // Spawn Producer (You) right in the sunlit Central Coffee Atrium
     const userState = store.getState().user
     this.myPlayer = this.add.myPlayer(
       720,
@@ -98,7 +129,7 @@ export default class Game extends Phaser.Scene {
     this.myPlayer.setPlayerName(userState.playerName)
     this.playerSelector = new PlayerSelector(this, 720, 528, 16, 16)
 
-    // Import interactive Chairs from Tiled map
+    // Interactive Chairs
     const chairs = this.physics.add.staticGroup({ classType: Chair })
     const chairLayer = this.map.getObjectLayer('Chair')
     chairLayer.objects.forEach((chairObj) => {
@@ -108,7 +139,7 @@ export default class Game extends Phaser.Scene {
       }
     })
 
-    // Import interactive Computers from Tiled map
+    // Interactive Computers
     const computers = this.physics.add.staticGroup({ classType: Computer })
     const computerLayer = this.map.getObjectLayer('Computer')
     computerLayer.objects.forEach((obj, i) => {
@@ -123,7 +154,7 @@ export default class Game extends Phaser.Scene {
       }
     })
 
-    // Import interactive Whiteboards from Tiled map
+    // Interactive Whiteboards
     const whiteboards = this.physics.add.staticGroup({ classType: Whiteboard })
     const whiteboardLayer = this.map.getObjectLayer('Whiteboard')
     whiteboardLayer.objects.forEach((obj, i) => {
@@ -137,14 +168,14 @@ export default class Game extends Phaser.Scene {
       item.boardRole = obj.name
     })
 
-    // Import interactive VendingMachine from Tiled map
+    // Interactive Vending Machine
     const vendingMachines = this.physics.add.staticGroup({ classType: VendingMachine })
     const vendingMachineLayer = this.map.getObjectLayer('VendingMachine')
     vendingMachineLayer.objects.forEach((obj) => {
       this.addObjectFromTiled(vendingMachines, obj, 'vendingmachines', 'vendingmachine')
     })
 
-    // Import static furniture & walls from Tiled map (matching SkyOffice Game.ts verbatim!)
+    // Architectural Walls & Furniture Layers
     this.addGroupFromTiled('Wall', 'tiles_wall', 'FloorAndGround', false)
     this.addGroupFromTiled('Objects', 'office', 'Modern_Office_Black_Shadow', false)
     this.addGroupFromTiled('ObjectsOnCollide', 'office', 'Modern_Office_Black_Shadow', true)
@@ -152,10 +183,9 @@ export default class Game extends Phaser.Scene {
     this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
     this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
 
-    // Render crisp room plaques above doorways
     this.drawRoomPlaques()
 
-    // Spawn the 5 AI Agents (Elena, Marcus, Devon, Chloe, Maya)
+    // Spawn all 5 AI Agents
     for (const id of AGENT_ORDER) {
       const npc = new AgentNPC(this, AGENT_BLUEPRINTS[id])
       this.add.existing(npc)
@@ -163,14 +193,13 @@ export default class Game extends Phaser.Scene {
     }
 
     // Camera follow + smooth scroll-wheel zoom
-    this.cameras.main.zoom = 1.45
-    this.cameras.main.startFollow(this.myPlayer, true, 0.12, 0.12)
+    this.cameras.main.zoom = 1.4
+    this.cameras.main.startFollow(this.myPlayer, true, 0.1, 0.1)
     this.input.on('wheel', (_pointer: any, _gameObjects: any, _dx: number, dy: number) => {
-      const next = Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.0012, 0.72, 2.25)
+      const next = Phaser.Math.Clamp(this.cameras.main.zoom - dy * 0.0011, 0.72, 2.25)
       this.cameras.main.setZoom(next)
     })
 
-    // Colliders & Overlaps
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], groundLayer)
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], vendingMachines)
 
@@ -184,9 +213,143 @@ export default class Game extends Phaser.Scene {
 
     this.registerKeys()
 
-    // Apply initial state & subscribe to live WebSocket updates
+    // Subscribe to live state + agent huddle triggers
     this.applyOfficeState(store.getState().studio.officeState)
     phaserEvents.on(STUDIO_STATE_UPDATED, this.applyOfficeState, this)
+    phaserEvents.on(HUDDLE_STARTED, this.playHuddleChoreography, this)
+
+    // Autonomous Periodic Studio Huddles: every 38s when agents are IDLE & not encoding FFmpeg!
+    // Also runs a welcoming first brainstorm huddle 14s after opening the office so the floor comes alive!
+    this.time.delayedCall(14000, () => this.maybeStartAutoHuddle())
+    this.autoHuddleTimer = this.time.addEvent({
+      delay: 38000,
+      loop: true,
+      callback: () => this.maybeStartAutoHuddle(),
+    })
+  }
+
+  private maybeStartAutoHuddle() {
+    if (this.huddlePlaying) return
+    const st = store.getState().studio.officeState
+    if (st.low_power_mode) return // Never distract resources while Devon encodes FFmpeg!
+    const idleAgents = AGENT_ORDER.filter((id) => this.agentMap.get(id)?.isAvailableForHuddle())
+    if (idleAgents.length < 2) return
+    this.network.triggerHuddle()
+  }
+
+  /**
+   * Choreographs 2-3 AI agents walking together to the Coffee Atrium or Boardroom,
+   * facing each other, exchanging alternating speech bubbles + Studio Chat lines,
+   * and celebrating newly learned ideas & skills with rising golden pixel toasts!
+   */
+  private playHuddleChoreography(huddle: HuddleRecord) {
+    // Cancel any previous huddle timers cleanly
+    this.huddleTimers.forEach((tm) => tm.remove(false))
+    this.huddleTimers = []
+
+    this.huddlePlaying = true
+    store.dispatch(
+      setActiveHuddle({
+        id: huddle.id,
+        topic: huddle.topic,
+        location: huddle.location,
+        participants: huddle.participants,
+      })
+    )
+
+    const locLabel = huddle.location === 'boardroom' ? 'Briefing Boardroom' : 'Coffee Atrium'
+    const names = huddle.participants.map((id) => AGENT_BLUEPRINTS[id]?.name || id).join(', ')
+    store.dispatch(
+      pushSystemMessage({
+        author: `${names}`,
+        content: `gathered in the ${locLabel} to discuss: "${huddle.topic}"`,
+      })
+    )
+
+    // 1. Walk each participating agent to their facing seat/spot in the huddle zone
+    const spots = HUDDLE_SPOTS[huddle.location] || HUDDLE_SPOTS.coffee_atrium
+    huddle.participants.forEach((aid, idx) => {
+      const npc = this.agentMap.get(aid)
+      const spot = spots[idx % spots.length]
+      npc?.joinHuddle(huddle.location, spot)
+    })
+
+    // 2. After ~3.2s walk-in, play out each conversational turn every 3.4s
+    const walkInMs = 3200
+    const turnIntervalMs = 3400
+
+    huddle.turns.forEach((turn, i) => {
+      const tm = this.time.delayedCall(walkInMs + i * turnIntervalMs, () => {
+        const speakerNpc = this.agentMap.get(turn.speaker)
+        if (!speakerNpc) return
+        // Teammates turn toward the active speaker!
+        huddle.participants.forEach((pid) => {
+          if (pid !== turn.speaker) {
+            this.agentMap.get(pid)?.faceToward(speakerNpc.x, speakerNpc.y)
+          }
+        })
+        speakerNpc.speakHuddleLine(turn.text)
+        store.dispatch(
+          pushChatMessage({
+            author: AGENT_BLUEPRINTS[turn.speaker]?.name || turn.speaker,
+            createdAt: Date.now(),
+            content: turn.text,
+          })
+        )
+      })
+      this.huddleTimers.push(tm)
+    })
+
+    // 3. Finale celebration: float golden Skill-Up & +IDEA toasts above the agents!
+    const finaleDelay = walkInMs + huddle.turns.length * turnIntervalMs + 600
+    const finaleTimer = this.time.delayedCall(finaleDelay, () => {
+      huddle.skills_gained.forEach((sg, idx) => {
+        const npc = this.agentMap.get(sg.agent_id)
+        if (npc) {
+          this.time.delayedCall(idx * 350, () => {
+            this.atmosphere.spawnLearningToast(
+              npc.x,
+              npc.y,
+              `★ +${sg.xp} XP · ${sg.skill_name} (Lv.${sg.skill_level})`,
+              '#ffd873'
+            )
+          })
+        }
+      })
+
+      if (huddle.idea_created) {
+        const leadNpc = this.agentMap.get(huddle.participants[0])
+        if (leadNpc) {
+          this.atmosphere.spawnLearningToast(
+            leadNpc.x,
+            leadNpc.y - 18,
+            `NEW IDEA SAVED: ${huddle.idea_created.id}`,
+            '#42eacb'
+          )
+        }
+        store.dispatch(
+          pushSystemMessage({
+            author: 'Studio Memory',
+            content: `saved ${huddle.idea_created.id} ("${huddle.idea_created.concept}") + updated creative_playbook.json & agent_skills.json`,
+          })
+        )
+      }
+    })
+    this.huddleTimers.push(finaleTimer)
+
+    // 4. Disband huddle cleanly 3.5s after celebration
+    const endTimer = this.time.delayedCall(finaleDelay + 3500, () => {
+      huddle.participants.forEach((aid) => {
+        this.agentMap.get(aid)?.leaveHuddle()
+      })
+      this.huddlePlaying = false
+      store.dispatch(setActiveHuddle(null))
+    })
+    this.huddleTimers.push(endTimer)
+  }
+
+  setLightingMode(mode: BackgroundMode) {
+    this.atmosphere?.setMode(mode)
   }
 
   private drawRoomPlaques() {
@@ -198,15 +361,15 @@ export default class Game extends Phaser.Scene {
         .setFontFamily('Roboto, Arial, sans-serif')
         .setFontSize(10.5)
         .setStyle({ fontWeight: 'bold' })
-        .setColor('#e8ecf8')
+        .setColor('#fff5e4')
         .setOrigin(0.5)
         .setDepth(4500)
       const bg = this.add.graphics().setDepth(4499)
-      const w = txt.width + 14
-      const h = 16
-      bg.fillStyle(0x1b1f32, 0.84)
+      const w = txt.width + 16
+      const h = 17
+      bg.fillStyle(0x1b1f32, 0.88)
       bg.fillRoundedRect(wx - w / 2, wy - h / 2, w, h, 5)
-      bg.lineStyle(1, 0x426dea, 0.55)
+      bg.lineStyle(1.1, 0xf5b864, 0.55)
       bg.strokeRoundedRect(wx - w / 2, wy - h / 2, w, h, 5)
     }
   }
@@ -234,7 +397,9 @@ export default class Game extends Phaser.Scene {
       }
     }
 
-    // FFmpeg Low-Power Mode guardrail: pause moving parallax clouds while Devon encodes!
+    this.atmosphere?.syncAgentGlows(doc)
+    this.atmosphere?.setLowPower(Boolean(doc.low_power_mode))
+
     if (doc.low_power_mode) {
       if (this.scene.isActive('background')) {
         this.scene.pause('background')
@@ -253,7 +418,6 @@ export default class Game extends Phaser.Scene {
   teleportToAgent(agentId: AgentId) {
     const bp = AGENT_BLUEPRINTS[agentId]
     if (!bp || !this.myPlayer) return
-    // Teleport player cleanly into that department's doorway facing the agent
     this.myPlayer.teleportTo(bp.doorway.x, bp.doorway.y)
     this.cameras.main.setZoom(Math.max(this.cameras.main.zoom, 1.35))
   }
@@ -312,10 +476,11 @@ export default class Game extends Phaser.Scene {
     }
   }
 
-  update() {
+  update(t: number, dt: number) {
     if (this.myPlayer && this.network) {
       this.playerSelector.update(this.myPlayer, this.cursors)
       this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
     }
+    this.atmosphere?.update(t, dt)
   }
 }

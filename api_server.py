@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from agents import state_manager
+from agents import state_manager, studio_discussions
 from core import intake, paths, settings
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
@@ -53,7 +53,13 @@ class IdeaIn(BaseModel):
     concept: str = Field(..., min_length=1)
     notes: str = ""
     category: Optional[Literal["quick_meal", "budget", "series_story"]] = None
-    added_via: Literal["local", "telegram", "office"] = "office"
+    added_via: Literal["local", "telegram", "office", "agent_huddle"] = "office"
+
+
+class HuddleIn(BaseModel):
+    topic: Optional[str] = None
+    participants: Optional[list[str]] = None
+    location: Optional[Literal["coffee_atrium", "boardroom"]] = None
 
 
 class AgentStatusIn(BaseModel):
@@ -186,6 +192,26 @@ def create_idea(body: IdeaIn) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"idea": entry}
+
+
+# ------------------------------------------------------------------ Agent Discussions & Skills
+@app.get("/api/skills")
+def get_agent_skills() -> dict:
+    return studio_discussions.get_skills_doc()
+
+
+@app.post("/api/huddle")
+def trigger_agent_huddle(body: Optional[HuddleIn] = None) -> dict:
+    req = body or HuddleIn()
+    record = studio_discussions.run_huddle(
+        topic=req.topic,
+        participants=req.participants,
+        location=req.location,
+    )
+    return {
+        "huddle": record,
+        "skills": studio_discussions.get_skills_doc(),
+    }
 
 
 # ------------------------------------------------------------------ WebSocket live state

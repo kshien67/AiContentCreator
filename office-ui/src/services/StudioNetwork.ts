@@ -1,16 +1,24 @@
 import store from '../stores'
 import { pushChatMessage } from '../stores/ChatStore'
-import { setOfficeState, setWsConnection } from '../stores/StudioStore'
+import {
+  setHuddleRequestPending,
+  setOfficeState,
+  setSkillsDoc,
+  setWsConnection,
+} from '../stores/StudioStore'
 import { phaserEvents } from '../events/EventCenter'
 import {
   AGENT_BLUEPRINTS,
   AgentId,
   AgentStatusType,
   createFallbackOfficeState,
+  HuddleRecord,
   OfficeStateDoc,
+  SkillsDoc,
 } from '../types/StudioTypes'
 
 export const STUDIO_STATE_UPDATED = 'studio-state-updated'
+export const HUDDLE_STARTED = 'studio-huddle-started'
 
 export default class StudioNetwork {
   mySessionId = 'producer-you'
@@ -21,7 +29,53 @@ export default class StudioNetwork {
 
   constructor() {
     this.fetchInitialSnapshot()
+    this.fetchSkills()
     this.connectWebSocket()
+  }
+
+  async fetchSkills() {
+    try {
+      const res = await fetch('/api/skills')
+      if (!res.ok) return
+      const doc: SkillsDoc = await res.json()
+      store.dispatch(setSkillsDoc(doc))
+    } catch {
+      // Offline mode
+    }
+  }
+
+  async triggerHuddle(
+    topic?: string,
+    participants?: AgentId[],
+    location?: 'coffee_atrium' | 'boardroom'
+  ): Promise<HuddleRecord | null> {
+    if (store.getState().studio.huddleRequestPending) return null
+    store.dispatch(setHuddleRequestPending(true))
+    try {
+      const res = await fetch('/api/huddle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: topic || null,
+          participants: participants || null,
+          location: location || null,
+        }),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      if (data.skills) {
+        store.dispatch(setSkillsDoc(data.skills))
+      }
+      if (data.huddle) {
+        phaserEvents.emit(HUDDLE_STARTED, data.huddle as HuddleRecord)
+        return data.huddle as HuddleRecord
+      }
+      return null
+    } catch {
+      return null
+    } finally {
+      store.dispatch(setHuddleRequestPending(false))
+    }
   }
 
   private async fetchInitialSnapshot() {
@@ -162,6 +216,12 @@ export default class StudioNetwork {
       if (['idle', 'production', 'rendering', 'celebrate', 'alert'].includes(sc)) {
         await this.triggerDemoScenario(sc as any)
       }
+      return
+    }
+
+    if (raw.toLowerCase().startsWith('/discuss')) {
+      const topic = raw.slice(8).trim()
+      await this.triggerHuddle(topic || undefined, undefined, 'boardroom')
       return
     }
   }

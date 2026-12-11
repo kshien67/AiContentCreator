@@ -15,6 +15,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   playerName: Phaser.GameObjects.Text
   nameplateBg: Phaser.GameObjects.Graphics
   playerContainer: Phaser.GameObjects.Container
+  shadowSprite?: Phaser.GameObjects.Image
   private playerDialogBubble: Phaser.GameObjects.Container
   private timeoutID?: number
   protected dotColor = 0x42eacb
@@ -34,6 +35,14 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(this.y)
 
     this.anims.play(`${this.playerTexture}_idle_down`, true)
+
+    // Soft grounded oval contact shadow beneath character feet
+    if (this.scene.textures.exists('fx_contact_shadow')) {
+      this.shadowSprite = this.scene.add
+        .image(this.x, this.y + 18, 'fx_contact_shadow')
+        .setScale(0.56)
+        .setDepth(this.y - 6)
+    }
 
     this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
 
@@ -84,40 +93,47 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.redrawNameplate(borderHex)
   }
 
-  updateDialogBubble(content: string, durationMs = 6000) {
+  updateDialogBubble(content: string, durationMs = 6000, warmStyle = false) {
     this.clearDialogBubble()
 
-    const dialogBubbleText = content.length <= 72 ? content : content.substring(0, 72).concat('...')
+    const dialogBubbleText = content.length <= 84 ? content : content.substring(0, 84).concat('...')
 
     const innerText = this.scene.add
-      .text(0, 0, dialogBubbleText, { wordWrap: { width: 175, useAdvancedWrap: true } })
-      .setFontFamily('Arial')
+      .text(0, 0, dialogBubbleText, { wordWrap: { width: 195, useAdvancedWrap: true } })
+      .setFontFamily('Roboto, Arial, sans-serif')
       .setFontSize(11.5)
-      .setColor('#000000')
+      .setColor('#181a26')
       .setOrigin(0.5)
 
     const innerTextHeight = innerText.height
     const innerTextWidth = innerText.width
 
-    innerText.setY(-innerTextHeight / 2 - 14)
-    const dialogBoxWidth = innerTextWidth + 12
-    const dialogBoxHeight = innerTextHeight + 6
-    const dialogBoxX = innerText.x - innerTextWidth / 2 - 6
-    const dialogBoxY = innerText.y - innerTextHeight / 2 - 3
+    innerText.setY(-innerTextHeight / 2 - 15)
+    const dialogBoxWidth = innerTextWidth + 14
+    const dialogBoxHeight = innerTextHeight + 8
+    const dialogBoxX = innerText.x - innerTextWidth / 2 - 7
+    const dialogBoxY = innerText.y - innerTextHeight / 2 - 4
 
     this.playerDialogBubble.add(
       this.scene.add
         .graphics()
-        .fillStyle(0xffffff, 0.98)
-        .fillRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 4)
-        .lineStyle(1.4, 0x000000, 1)
-        .strokeRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 4)
+        .fillStyle(warmStyle ? 0xfff8eb : 0xffffff, 0.98)
+        .fillRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 6)
+        .lineStyle(1.6, warmStyle ? 0xf5b864 : 0x222639, 1)
+        .strokeRoundedRect(dialogBoxX, dialogBoxY, dialogBoxWidth, dialogBoxHeight, 6)
     )
     this.playerDialogBubble.add(innerText)
 
     this.timeoutID = window.setTimeout(() => {
       this.clearDialogBubble()
     }, durationMs)
+  }
+
+  syncShadow(isSeated = false) {
+    if (!this.shadowSprite) return
+    this.shadowSprite.setPosition(this.x, this.y + (isSeated ? 14 : 18))
+    this.shadowSprite.setDepth(this.y - 6)
+    this.shadowSprite.setAlpha(isSeated ? 0.35 : 0.72)
   }
 
   clearDialogBubble() {
