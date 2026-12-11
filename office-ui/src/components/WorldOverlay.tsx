@@ -188,6 +188,85 @@ const ProgressPill = styled.span`
   font-weight: 700;
 `
 
+const eqPulse = keyframes`
+  0%, 100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+`
+
+const EqBarsWrap = styled.span`
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+  padding: 0 1px;
+
+  i {
+    display: block;
+    width: 2px;
+    height: 10px;
+    border-radius: 1px;
+    background: #82c4fa;
+    transform-origin: bottom center;
+    animation: ${eqPulse} 760ms ease-in-out infinite;
+  }
+
+  i:nth-child(2) {
+    animation-delay: 150ms;
+  }
+  i:nth-child(3) {
+    animation-delay: 300ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    i {
+      animation: none;
+    }
+  }
+`
+
+function WorkProgressRing({ pct }: { pct: number | null }) {
+  const value = pct == null ? 35 : Math.max(4, Math.min(100, pct))
+  const r = 6
+  const circ = 2 * Math.PI * r
+  const offset = circ * (1 - value / 100)
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <circle cx="8" cy="8" r={r} fill="none" stroke="rgba(130, 196, 250, 0.22)" strokeWidth="2.2" />
+      <g style={{ transformBox: 'fill-box', transformOrigin: 'center', transform: 'rotate(-90deg)' }}>
+        <circle
+          cx="8"
+          cy="8"
+          r={r}
+          fill="none"
+          stroke="#6ab5f5"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          style={{ transition: 'stroke-dashoffset 260ms ease-out' }}
+        />
+      </g>
+    </svg>
+  )
+}
+
+function RoleWorkBadge({ agentId }: { agentId?: string }) {
+  if (agentId === 'devon') {
+    return (
+      <EqBarsWrap className="motion-loop" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </EqBarsWrap>
+    )
+  }
+  return null
+}
+
 const PromptWrap = styled.div`
   position: absolute;
   top: 0;
@@ -369,14 +448,22 @@ export default function WorldOverlay() {
                 }}
                 aria-label={a.isPlayer ? a.name : `Inspect ${a.name}'s workstation`}
               >
-                <StatusDot
-                  className="motion-loop"
-                  $color={a.dotColor}
-                  $pulse={a.status === 'WORKING' || a.speaking}
-                />
-                <span>{a.name}</span>
-                {a.status === 'WORKING' && a.progressPct != null && (
-                  <ProgressPill>{Math.round(a.progressPct)}%</ProgressPill>
+                {a.status === 'WORKING' ? (
+                  <>
+                    <WorkProgressRing pct={a.progressPct} />
+                    <span>{a.name}</span>
+                    <RoleWorkBadge agentId={a.agentId} />
+                    {a.progressPct != null && <ProgressPill>{Math.round(a.progressPct)}%</ProgressPill>}
+                  </>
+                ) : (
+                  <>
+                    <StatusDot
+                      className="motion-loop"
+                      $color={a.dotColor}
+                      $pulse={a.speaking}
+                    />
+                    <span>{a.name}</span>
+                  </>
                 )}
                 {a.status === 'DONE' && (
                   <span style={{ color: '#58b882', fontSize: 10 }}>Done</span>

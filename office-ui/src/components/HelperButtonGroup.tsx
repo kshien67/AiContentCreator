@@ -5,7 +5,8 @@ import IconButton from '@mui/material/IconButton'
 import Avatar from '@mui/material/Avatar'
 import Tooltip from '@mui/material/Tooltip'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
-import LightModeIcon from '@mui/icons-material/LightMode'
+import WbSunnyIcon from '@mui/icons-material/WbSunny'
+import WbTwilightIcon from '@mui/icons-material/WbTwilight'
 import DarkModeIcon from '@mui/icons-material/DarkMode'
 import CloseIcon from '@mui/icons-material/Close'
 import LightbulbIcon from '@mui/icons-material/Lightbulb'
@@ -67,7 +68,7 @@ const DockContainer = styled.div`
   max-width: calc(100vw - 24px);
 `
 
-const PopoverCard = styled.div`
+const PopoverCard = styled.div<{ $open: boolean }>`
   position: relative;
   font-size: 13.5px;
   color: var(--studio-ink);
@@ -82,7 +83,16 @@ const PopoverCard = styled.div`
   width: 340px;
   max-width: calc(100vw - 28px);
   transform-origin: bottom center;
-  animation: ${popoverReveal} var(--dur-popover) var(--ease-enter) both;
+  pointer-events: ${(p) => (p.$open ? 'auto' : 'none')};
+  opacity: ${(p) => (p.$open ? 1 : 0)};
+  visibility: ${(p) => (p.$open ? 'visible' : 'hidden')};
+  position: ${(p) => (p.$open ? 'relative' : 'absolute')};
+  bottom: ${(p) => (p.$open ? 'auto' : '58px')};
+  transform: ${(p) =>
+    p.$open ? 'translate3d(0, 0, 0) scale(1)' : 'translate3d(0, 10px, 0) scale(0.95)'};
+  transition: transform ${(p) => (p.$open ? 'var(--dur-popover)' : '130ms')} var(--ease-enter),
+    opacity ${(p) => (p.$open ? '180ms' : '120ms')} ease,
+    visibility 0ms linear ${(p) => (p.$open ? '0ms' : '130ms')};
 
   .close {
     position: absolute;
@@ -100,7 +110,8 @@ const PopoverCard = styled.div`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
+    transform: none;
+    transition: opacity 120ms ease, visibility 0ms linear ${(p) => (p.$open ? '0ms' : '120ms')};
   }
 `
 
@@ -318,92 +329,114 @@ export default function HelperButtonGroup() {
     game?.network?.triggerHuddle()
   }
 
+  const moodMeta =
+    backgroundMode === BackgroundMode.MORNING
+      ? {
+          tip: 'Morning Daylight — click for Golden Hour',
+          icon: <WbSunnyIcon fontSize="small" />,
+        }
+      : backgroundMode === BackgroundMode.GOLDEN_HOUR
+      ? {
+          tip: 'Golden Hour — click for Late-Night Edit Suite',
+          icon: <WbTwilightIcon fontSize="small" />,
+        }
+      : {
+          tip: 'Late-Night Edit Suite — click for Morning Daylight',
+          icon: <DarkModeIcon fontSize="small" />,
+        }
+
   return (
     <DockContainer>
-      {showSimulator && (
-        <PopoverCard role="dialog" aria-label="Floor simulator">
-          <IconButton
-            aria-label="Close floor simulator"
-            className="close"
-            onClick={() => setShowSimulator(false)}
-            size="small"
+      <PopoverCard
+        $open={showSimulator}
+        role="dialog"
+        aria-label="Floor simulator"
+        aria-hidden={!showSimulator}
+      >
+        <IconButton
+          aria-label="Close floor simulator"
+          className="close"
+          onClick={() => setShowSimulator(false)}
+          size="small"
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+        <RoomName>
+          <Avatar
+            style={{
+              width: 32,
+              height: 32,
+              fontSize: 13,
+              background: getColorByString(roomName),
+            }}
           >
-            <CloseIcon fontSize="small" />
-          </IconButton>
-          <RoomName>
-            <Avatar
-              style={{
-                width: 32,
-                height: 32,
-                fontSize: 13,
-                background: getColorByString(roomName),
-              }}
-            >
-              {getAvatarString(roomName)}
-            </Avatar>
-            <h3>Floor simulator</h3>
-          </RoomName>
-          <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)', marginBottom: 10 }}>
-            Connection: <strong>{wsConnection}</strong> — 30 fps cap
-            {lowPower ? ' — low-power active' : ''}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('idle')}>
-              Morning idle and coffee lounge
-            </Button>
-            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('production')}>
-              Active cut (Marcus and Chloe)
-            </Button>
-            <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('rendering')}>
-              Devon FFmpeg render (low-power)
-            </Button>
-            <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('celebrate')}>
-              All agents done celebration
-            </Button>
-            <Button size="small" variant="outlined" color="error" onClick={() => runScenario('alert')}>
-              Maya pre-flight QA alert
-            </Button>
-          </div>
-        </PopoverCard>
-      )}
+            {getAvatarString(roomName)}
+          </Avatar>
+          <h3>Floor simulator</h3>
+        </RoomName>
+        <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)', marginBottom: 10 }}>
+          Connection: <strong>{wsConnection}</strong> — 60 fps smooth
+          {lowPower ? ' — low-power active' : ''}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('idle')}>
+            Morning idle and coffee lounge
+          </Button>
+          <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('production')}>
+            Active cut (Marcus and Chloe)
+          </Button>
+          <Button size="small" variant="outlined" color="primary" onClick={() => runScenario('rendering')}>
+            Devon FFmpeg render (low-power)
+          </Button>
+          <Button size="small" variant="outlined" color="secondary" onClick={() => runScenario('celebrate')}>
+            All agents done celebration
+          </Button>
+          <Button size="small" variant="outlined" color="error" onClick={() => runScenario('alert')}>
+            Maya pre-flight QA alert
+          </Button>
+        </div>
+      </PopoverCard>
 
-      {showControlGuide && (
-        <PopoverCard role="dialog" aria-label="Studio controls">
-          <Title>Studio controls</Title>
-          <IconButton
-            aria-label="Close control guide"
-            className="close"
-            onClick={() => setShowControlGuide(false)}
-            size="small"
-          >
-            <CloseIcon fontSize="small" />
-          </IconButton>
-          <ul style={{ margin: '4px 0', paddingLeft: 18, lineHeight: 1.65 }}>
-            <li>
-              <strong>WASD or Arrows</strong> to walk across all 5 rooms
-            </li>
-            <li>
-              <strong>E</strong> to sit down when facing any chair
-            </li>
-            <li>
-              <strong>R</strong> to inspect an agent computer or whiteboard
-            </li>
-            <li>
-              <strong>Click any agent</strong> to inspect skills, XP, and live tasks
-            </li>
-            <li>
-              <strong>Scroll wheel</strong> to zoom in or out
-            </li>
-            <li>
-              <strong>Enter / Esc</strong> to open or close Studio Chat
-            </li>
-          </ul>
-          <p className="tip">
-            <LightbulbIcon fontSize="small" color="primary" />
-            <span>Use /discuss, /idea, or /creator inside Studio Chat.</span>
-          </p>
-        </PopoverCard>
-      )}
+      <PopoverCard
+        $open={showControlGuide}
+        role="dialog"
+        aria-label="Studio controls"
+        aria-hidden={!showControlGuide}
+      >
+        <Title>Studio controls</Title>
+        <IconButton
+          aria-label="Close control guide"
+          className="close"
+          onClick={() => setShowControlGuide(false)}
+          size="small"
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+        <ul style={{ margin: '4px 0', paddingLeft: 18, lineHeight: 1.65 }}>
+          <li>
+            <strong>WASD or Arrows</strong> to walk across all 5 rooms
+          </li>
+          <li>
+            <strong>E</strong> to sit down when facing any chair
+          </li>
+          <li>
+            <strong>R</strong> to inspect an agent computer or whiteboard
+          </li>
+          <li>
+            <strong>Click top agent chip</strong> to focus camera (click again to inspect)
+          </li>
+          <li>
+            <strong>Scroll wheel</strong> to zoom in or out
+          </li>
+          <li>
+            <strong>Enter / Esc</strong> to open or close Studio Chat
+          </li>
+        </ul>
+        <p className="tip">
+          <LightbulbIcon fontSize="small" color="primary" />
+          <span>Use /discuss, /idea, or /creator inside Studio Chat.</span>
+        </p>
+      </PopoverCard>
 
       {/* Warm Espresso Gather-Style Centered Producer Dock */}
       <ProducerDockBar aria-label="Producer studio controls">
@@ -490,20 +523,16 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title={backgroundMode === BackgroundMode.DAY ? 'Switch to warm-lamp night' : 'Switch to golden-hour day'}>
+        <Tooltip title={moodMeta.tip}>
           <DockIconBtn
             type="button"
-            aria-label="Switch day or night lighting"
+            aria-label="Switch studio lighting mood"
             onClick={() => {
               studioSfx.play('toggle')
               dispatch(toggleBackgroundMode())
             }}
           >
-            {backgroundMode === BackgroundMode.DAY ? (
-              <DarkModeIcon fontSize="small" />
-            ) : (
-              <LightModeIcon fontSize="small" />
-            )}
+            {moodMeta.icon}
           </DockIconBtn>
         </Tooltip>
 

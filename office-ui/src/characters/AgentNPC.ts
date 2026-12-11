@@ -266,7 +266,7 @@ export default class AgentNPC extends Player {
 
         if (this.dustTick <= 0) {
           ;(this.scene as any).atmosphere?.spawnFootstepDust(this.x, this.y)
-          this.dustTick = 16
+          this.dustTick = 26
         } else {
           this.dustTick -= 1
         }

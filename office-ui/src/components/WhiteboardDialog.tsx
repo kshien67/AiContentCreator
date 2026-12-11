@@ -113,6 +113,55 @@ const CardPanel = styled.div`
   overflow-y: auto;
 `
 
+const SegmentedTabs = styled.div`
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(112px, 1fr));
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--studio-bg);
+  border: 1px solid var(--studio-border);
+`
+
+const SegmentedSlider = styled.div<{ $index: number }>`
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(25% - 1.5px);
+  height: calc(100% - 6px);
+  border-radius: 8px;
+  background: var(--studio-accent-soft);
+  border: 1px solid var(--studio-border-strong);
+  transform: translate3d(${(p) => p.$index * 100}%, 0, 0);
+  transition: transform 210ms var(--ease-move);
+  pointer-events: none;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0ms;
+  }
+`
+
+const SegmentedBtn = styled.button<{ $active: boolean }>`
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  color: ${(p) => (p.$active ? 'var(--studio-accent-bright)' : 'var(--studio-ink-muted)')};
+  transition: color 150ms ease;
+
+  &:active {
+    transform: scale(0.97);
+  }
+`
+
 export default function WhiteboardDialog() {
   const dispatch = useAppDispatch()
   const activeTab = useAppSelector((state) => state.whiteboard.activeTab)
@@ -128,6 +177,9 @@ export default function WhiteboardDialog() {
   const [concept, setConcept] = useState('')
   const [category, setCategory] = useState('')
   const [notes, setNotes] = useState('')
+  const [ideaSaved, setIdeaSaved] = useState(false)
+  const [creatorAdded, setCreatorAdded] = useState(false)
+  const [scanDone, setScanDone] = useState(false)
 
   const [handleOrUrl, setHandleOrUrl] = useState('')
   const [focusNote, setFocusNote] = useState('')
@@ -170,6 +222,8 @@ export default function WhiteboardDialog() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Elena scan failed')
       studioSfx.play('saved')
+      setScanDone(true)
+      window.setTimeout(() => setScanDone(false), 1800)
       setNotice(data.scan?.summary || 'Elena research scan finished.')
       dispatch(
         pushChatMessage({
@@ -210,6 +264,8 @@ export default function WhiteboardDialog() {
       setNotes('')
       setCategory('')
       studioSfx.play('saved')
+      setIdeaSaved(true)
+      window.setTimeout(() => setIdeaSaved(false), 1800)
       setNotice(`Saved ${data.idea.id} (${data.idea.category}) to config/my_ideas.json`)
       dispatch(
         pushChatMessage({
@@ -242,6 +298,8 @@ export default function WhiteboardDialog() {
       setHandleOrUrl('')
       setFocusNote('')
       studioSfx.play('saved')
+      setCreatorAdded(true)
+      window.setTimeout(() => setCreatorAdded(false), 1800)
       setNotice(
         `${data.created ? 'Added' : 'Updated'} ${data.creator.id} (${data.creator.platform}) in creators_watchlist.json`
       )
@@ -291,48 +349,57 @@ export default function WhiteboardDialog() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button
-              size="small"
-              variant={activeTab === 'ideas' ? 'contained' : 'outlined'}
-              color="primary"
-              onClick={() => dispatch(setWhiteboardTab('ideas'))}
-            >
-              Cooking ideas ({ideas.length})
-            </Button>
-            <Button
-              size="small"
-              variant={activeTab === 'creators' ? 'contained' : 'outlined'}
-              color="primary"
-              onClick={() => dispatch(setWhiteboardTab('creators'))}
-            >
-              Creators ({creators.length})
-            </Button>
-            <Button
-              size="small"
-              variant={activeTab === 'huddles' ? 'contained' : 'outlined'}
-              color="primary"
-              onClick={() => dispatch(setWhiteboardTab('huddles'))}
-            >
-              Huddles ({skillsDoc?.recent_discussions?.length || 0})
-            </Button>
-            <Button
-              size="small"
-              variant={activeTab === 'pipeline' ? 'contained' : 'outlined'}
-              color="primary"
-              onClick={() => dispatch(setWhiteboardTab('pipeline'))}
-            >
-              Series and floor
-            </Button>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <SegmentedTabs role="tablist" aria-label="Whiteboard sections">
+              <SegmentedSlider
+                $index={
+                  activeTab === 'ideas'
+                    ? 0
+                    : activeTab === 'creators'
+                    ? 1
+                    : activeTab === 'huddles'
+                    ? 2
+                    : 3
+                }
+              />
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'ideas'}
+                onClick={() => dispatch(setWhiteboardTab('ideas'))}
+              >
+                Cooking ideas ({ideas.length})
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'creators'}
+                onClick={() => dispatch(setWhiteboardTab('creators'))}
+              >
+                Creators ({creators.length})
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'huddles'}
+                onClick={() => dispatch(setWhiteboardTab('huddles'))}
+              >
+                Huddles ({skillsDoc?.recent_discussions?.length || 0})
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'pipeline'}
+                onClick={() => dispatch(setWhiteboardTab('pipeline'))}
+              >
+                Series and floor
+              </SegmentedBtn>
+            </SegmentedTabs>
             <Button
               size="small"
               variant="contained"
-              color="secondary"
+              color={scanDone ? 'success' : 'secondary'}
               startIcon={<TravelExploreIcon />}
               disabled={scanRunning}
               onClick={handleRunElenaScan}
             >
-              {scanRunning ? 'Elena scanning...' : 'Run Elena scan'}
+              {scanRunning ? 'Elena scanning...' : scanDone ? 'Scan complete ✓' : 'Run Elena scan'}
             </Button>
           </div>
         </div>
@@ -376,8 +443,8 @@ export default function WhiteboardDialog() {
                 color="secondary"
                 fullWidth
               />
-              <Button type="submit" variant="contained" color="secondary">
-                Save to my_ideas.json
+              <Button type="submit" variant="contained" color={ideaSaved ? 'success' : 'secondary'}>
+                {ideaSaved ? 'Saved ✓' : 'Save to my_ideas.json'}
               </Button>
             </CardPanel>
 
@@ -446,8 +513,8 @@ export default function WhiteboardDialog() {
                 color="secondary"
                 fullWidth
               />
-              <Button type="submit" variant="contained" color="secondary">
-                Save to creators_watchlist.json
+              <Button type="submit" variant="contained" color={creatorAdded ? 'success' : 'secondary'}>
+                {creatorAdded ? 'Added ✓' : 'Save to creators_watchlist.json'}
               </Button>
             </CardPanel>
 

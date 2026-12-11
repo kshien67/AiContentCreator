@@ -11,19 +11,21 @@ import AgentNPC from '../characters/AgentNPC'
 import PlayerSelector from '../characters/PlayerSelector'
 import AtmosphereFX from './AtmosphereFX'
 import StudioNetwork, { HUDDLE_STARTED, STUDIO_STATE_UPDATED } from '../services/StudioNetwork'
-import { overlayBridge, OverlayActor, OverlayComputerBadge, OverlayRoomPlaque, OverlayToast } from '../services/OverlayBridge'
+import { overlayBridge, OverlayActor, OverlayComputerBadge, OverlayRoomPlaque, OverlayToast, OverlayWorldActor } from '../services/OverlayBridge'
 import { studioSfx } from '../services/StudioSfx'
 import { BackgroundMode } from '../types/BackgroundMode'
 import { PlayerBehavior } from '../types/PlayerBehavior'
 import store from '../stores'
 import { pushChatMessage, pushSystemMessage, setFocused, setShowChat } from '../stores/ChatStore'
 import { setActiveHuddle } from '../stores/StudioStore'
+import { setFocusedAgentId } from '../stores/UserStore'
 import { NavKeys, Keyboard } from '../types/KeyboardState'
 import { phaserEvents } from '../events/EventCenter'
 import {
   AGENT_BLUEPRINTS,
   AGENT_ORDER,
   AgentId,
+  AgentStatusType,
   HuddleRecord,
   OfficeStateDoc,
 } from '../types/StudioTypes'
@@ -34,7 +36,7 @@ const ROOM_PLAQUES = [
   { id: 'devon', label: 'Editing Bay', department: 'Devon', tx: 33.5, ty: 9.85 },
   { id: 'chloe', label: 'Design Studio', department: 'Chloe', tx: 8.5, ty: 19.85 },
   { id: 'maya', label: 'Growth & Ops', department: 'Maya', tx: 21.5, ty: 19.85 },
-  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 34.0, ty: 19.85 },
+  { id: 'boardroom', label: 'Briefing Boardroom', department: 'Team Sync', tx: 33.2, ty: 19.85 },
 ]
 
 // Spacious meeting spots (>= 86px apart) so agents & nameplates never collide!
@@ -70,6 +72,10 @@ export default class Game extends Phaser.Scene {
   private huddlePlaying = false
   private huddleTimers: Phaser.Time.TimerEvent[] = []
   private autoHuddleTimer?: Phaser.Time.TimerEvent
+  private prevStatuses = new Map<AgentId, AgentStatusType>()
+  private followingAgent: AgentId | null = null
+  private cameraDetached = false
+  private lastOverlayEmit = 0
 
   constructor() {
     super('game')
@@ -250,6 +256,7 @@ export default class Game extends Phaser.Scene {
     this.huddleTimers = []
 
     this.huddlePlaying = true
+    this.atmosphere?.setHuddleHalo(huddle.location)
     studioSfx.play('huddle')
     store.dispatch(
       setActiveHuddle({
@@ -346,6 +353,7 @@ export default class Game extends Phaser.Scene {
       huddle.participants.forEach((aid) => {
         this.agentMap.get(aid)?.leaveHuddle()
       })
+      this.atmosphere?.setHuddleHalo(null)
       this.huddlePlaying = false
       store.dispatch(setActiveHuddle(null))
     })
@@ -390,17 +398,31 @@ export default class Game extends Phaser.Scene {
 
     const rooms: OverlayRoomPlaque[] = ROOM_PLAQUES.map((p) => {
       const pos = project(p.tx * 32, p.ty * 32)
+      const clampedSx =
+        pos.visible && vw > 260 ? Math.min(Math.max(pos.sx, 114), vw - 118) : pos.sx
       return {
         id: p.id,
         label: p.label,
         department: p.department,
-        ...pos,
+        sx: clampedSx,
+        sy: pos.sy,
+        visible: pos.visible,
       }
     })
 
     const actors: OverlayActor[] = []
+    const worldActors: OverlayWorldActor[] = []
     if (this.myPlayer) {
       const pos = project(this.myPlayer.x, this.myPlayer.y - 28)
+      worldActors.push({
+        id: this.myPlayer.playerId,
+        name: this.myPlayer.displayName || 'Producer (You)',
+        x: this.myPlayer.x,
+        y: this.myPlayer.y,
+        color: '#f5ba68',
+        isPlayer: true,
+        status: 'PLAYER',
+      })
       actors.push({
         id: this.myPlayer.playerId,
         name: this.myPlayer.displayName || 'Producer (You)',
@@ -420,6 +442,15 @@ export default class Game extends Phaser.Scene {
       const npc = this.agentMap.get(id)
       if (!npc) continue
       const pos = project(npc.x, npc.y - 28)
+      worldActors.push({
+        id: npc.blueprint.id,
+        name: npc.displayName || npc.blueprint.name,
+        x: npc.x,
+        y: npc.y,
+        color: npc.dotColorHex,
+        isPlayer: false,
+        status: npc.currentStatus,
+      })
       actors.push({
         id: npc.blueprint.id,
         name: npc.displayName || npc.blueprint.name,
@@ -470,14 +501,46 @@ export default class Game extends Phaser.Scene {
       }
     }
 
-    overlayBridge.emitFrame({ zoom, rooms, actors, prompt, badges, toasts })
+    overlayBridge.emitFrame({
+      zoom,
+      viewport: { w: vw, h: vh },
+      cameraView: { x: wv.x, y: wv.y, w: wv.width, h: wv.height },
+      rooms,
+      actors,
+      worldActors,
+      prompt,
+      badges,
+      toasts,
+    })
   }
 
   private applyOfficeState(doc: OfficeStateDoc) {
     if (!doc?.agents) return
-    for (const id of AGENT_ORDER) {
+    for (let i = 0; i < AGENT_ORDER.length; i++) {
+      const id = AGENT_ORDER[i]
       const ag = doc.agents[id]
       if (!ag) continue
+      const prevSt = this.prevStatuses.get(id)
+      this.prevStatuses.set(id, ag.status)
+
+      const bp = AGENT_BLUEPRINTS[id]
+      if (prevSt && prevSt !== 'DONE' && ag.status === 'DONE') {
+        this.atmosphere?.spawnCompletionBurst(bp.deskSeat.x, bp.deskSeat.y - 14)
+      }
+      if (prevSt && prevSt !== 'WORKING' && ag.status === 'WORKING' && i > 0) {
+        const prevId = AGENT_ORDER[i - 1]
+        const prevStatus = doc.agents[prevId]?.status
+        if (prevStatus === 'DONE' || prevStatus === 'IDLE') {
+          const prevBp = AGENT_BLUEPRINTS[prevId]
+          this.atmosphere?.spawnHandoffArc(
+            prevBp.deskSeat.x,
+            prevBp.deskSeat.y - 24,
+            bp.deskSeat.x,
+            bp.deskSeat.y - 24
+          )
+        }
+      }
+
       const npc = this.agentMap.get(id)
       npc?.applyAgentState(ag)
 
@@ -518,7 +581,51 @@ export default class Game extends Phaser.Scene {
     const bp = AGENT_BLUEPRINTS[agentId]
     if (!bp || !this.myPlayer) return
     this.myPlayer.teleportTo(bp.doorway.x, bp.doorway.y)
+    this.returnToProducer()
     this.cameras.main.setZoom(Math.max(this.cameras.main.zoom, 1.35))
+  }
+
+  panToAgent(agentId: AgentId) {
+    const npc = this.agentMap.get(agentId)
+    const cam = this.cameras.main
+    if (!npc || !cam) return
+    this.followingAgent = agentId
+    this.cameraDetached = true
+    store.dispatch(setFocusedAgentId(agentId))
+    cam.stopFollow()
+    if (cam.zoom < 1.25) {
+      cam.zoomTo(1.35, 320, 'Cubic.easeOut')
+    }
+    cam.pan(npc.x, npc.y, 440, 'Cubic.easeOut', true, (_c, progress) => {
+      if (progress === 1 && this.followingAgent === agentId) {
+        cam.startFollow(npc, true, 0.1, 0.1)
+      }
+    })
+    this.atmosphere?.spawnFocusRing(npc.x, npc.y + 12)
+  }
+
+  panToWorld(wx: number, wy: number) {
+    const cam = this.cameras.main
+    if (!cam) return
+    this.followingAgent = null
+    this.cameraDetached = true
+    store.dispatch(setFocusedAgentId(null))
+    cam.stopFollow()
+    if (cam.zoom < 1.1) {
+      cam.zoomTo(1.25, 320, 'Cubic.easeOut')
+    }
+    cam.pan(wx, wy, 440, 'Cubic.easeOut', true)
+    this.atmosphere?.spawnFocusRing(wx, wy)
+  }
+
+  returnToProducer() {
+    const cam = this.cameras.main
+    if (!cam || !this.myPlayer) return
+    this.followingAgent = null
+    this.cameraDetached = false
+    store.dispatch(setFocusedAgentId(null))
+    cam.startFollow(this.myPlayer, true, 0.12, 0.12)
+    this.atmosphere?.spawnFocusRing(this.myPlayer.x, this.myPlayer.y + 12)
   }
 
   fitEntireStudio() {
@@ -578,10 +685,30 @@ export default class Game extends Phaser.Scene {
 
   update(t: number, dt: number) {
     if (this.myPlayer && this.network) {
+      const k = this.cursors
+      if (
+        this.cameraDetached &&
+        k &&
+        (k.left?.isDown ||
+          k.right?.isDown ||
+          k.up?.isDown ||
+          k.down?.isDown ||
+          k.A?.isDown ||
+          k.D?.isDown ||
+          k.W?.isDown ||
+          k.S?.isDown)
+      ) {
+        this.returnToProducer()
+      }
       this.playerSelector.update(this.myPlayer, this.cursors)
       this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
     }
     this.atmosphere?.update(t, dt)
-    this.emitOverlayFrame()
+    const lowPower = store.getState().studio.officeState.low_power_mode
+    const minInterval = lowPower ? 66 : 33
+    if (t - this.lastOverlayEmit >= minInterval) {
+      this.lastOverlayEmit = t
+      this.emitOverlayFrame()
+    }
   }
 }

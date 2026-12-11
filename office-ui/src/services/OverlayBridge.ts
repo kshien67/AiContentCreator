@@ -49,10 +49,23 @@ export interface OverlayToast {
   progress: number // 0 -> 1 over lifetime
 }
 
+export interface OverlayWorldActor {
+  id: string
+  name: string
+  x: number
+  y: number
+  color: string
+  isPlayer: boolean
+  status: AgentStatusType | 'PLAYER'
+}
+
 export interface OverlayFrameSnapshot {
   zoom: number
+  viewport: { w: number; h: number }
+  cameraView: { x: number; y: number; w: number; h: number }
   rooms: OverlayRoomPlaque[]
   actors: OverlayActor[]
+  worldActors: OverlayWorldActor[]
   prompt: OverlayPrompt | null
   badges: OverlayComputerBadge[]
   toasts: OverlayToast[]

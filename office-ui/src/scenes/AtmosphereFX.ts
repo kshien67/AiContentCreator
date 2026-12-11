@@ -27,17 +27,32 @@ interface SteamWisp {
  */
 export default class AtmosphereFX {
   private scene: Phaser.Scene
-  private mode: BackgroundMode = BackgroundMode.DAY
+  private mode: BackgroundMode = BackgroundMode.GOLDEN_HOUR
   private lowPower = false
   private reducedMotion = false
 
   private sunbeams: Phaser.GameObjects.Image[] = []
+  private windowBounces: Phaser.GameObjects.Image[] = []
   private nightShade!: Phaser.GameObjects.Rectangle
   private nightLamps: Phaser.GameObjects.Image[] = []
   private monitorGlows = new Map<AgentId, Phaser.GameObjects.Image>()
+  private deskHalos = new Map<AgentId, Phaser.GameObjects.Image>()
+  private scanShimmers = new Map<AgentId, { bar: Phaser.GameObjects.Rectangle; baseY: number; active: boolean }>()
+  private huddleHalo!: Phaser.GameObjects.Image
+  private huddleHaloActive = false
   private motes: DustMote[] = []
   private steam: SteamWisp[] = []
   private vignette!: Phaser.GameObjects.Image
+
+  private lightingState = {
+    sunbeamAlpha: 0.24,
+    bounceAlpha: 0.16,
+    nightShadeAlpha: 0,
+    lampAlpha: 0.12,
+    vignetteAlpha: 0.28,
+    moteAlpha: 0.38,
+  }
+  private modeTween?: Phaser.Tweens.Tween
 
   constructor(scene: Phaser.Scene, initialMode: BackgroundMode) {
     this.scene = scene
@@ -51,7 +66,7 @@ export default class AtmosphereFX {
     this.buildLightingLayers()
     this.buildMonitorGlows()
     this.buildAmbientParticles()
-    this.setMode(initialMode)
+    this.setMode(initialMode, true)
   }
 
   private generateTextures() {
@@ -163,8 +178,7 @@ export default class AtmosphereFX {
   }
 
   private buildLightingLayers() {
-    // 1. Diagonal Golden-Hour Sunbeam shafts from all 5 back-wall windows
-    // (No milky full-floor additive wash — preserves razor-sharp pixel blacks & vibrant color!)
+    // 1. Diagonal Sunbeam shafts + soft floor bounce pools from all 5 back-wall windows
     const windowX = [10.8, 21.8, 29.8, 34.8, 39.8]
     for (const wx of windowX) {
       const beam = this.scene.add
@@ -173,14 +187,22 @@ export default class AtmosphereFX {
         .setAlpha(0.24)
         .setDepth(4210)
       this.sunbeams.push(beam)
+
+      const bounce = this.scene.add
+        .image(wx * 32 + 34, 8.6 * 32, 'fx_warm_glow')
+        .setScale(0.9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.14)
+        .setDepth(4208)
+      this.windowBounces.push(bounce)
     }
 
-    // 2. Cozy twilight overlay for NIGHT mode
+    // 2. Cozy twilight overlay for Late-Night Edit Suite mode
     this.nightShade = this.scene.add
-      .rectangle(23 * 32, 17 * 32, 42 * 32, 32 * 32, 0x1a2244, 0.44)
+      .rectangle(23 * 32, 17 * 32, 42 * 32, 32 * 32, 0x172042, 1)
       .setBlendMode(Phaser.BlendModes.MULTIPLY)
+      .setAlpha(0)
       .setDepth(4220)
-      .setVisible(false)
 
     // 3. Warm golden Edison lamp pools across rooms (bright in NIGHT mode, subtle warm accent in DAY)
     const lampSpots: Array<[number, number, number]> = [
@@ -232,7 +254,34 @@ export default class AtmosphereFX {
         .setAlpha(0.22)
         .setDepth(4235)
       this.monitorGlows.set(id, glow)
+
+      // Subtle desk-zone work floor aura under agent chair
+      const halo = this.scene.add
+        .image(bp.deskSeat.x, bp.deskSeat.y - 6, 'fx_warm_glow')
+        .setScale(0.68)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0)
+        .setDepth(Math.max(4, bp.deskSeat.y - 8))
+      this.deskHalos.set(id, halo)
+
+      // Crisp monitor scanline shimmer when WORKING
+      const barY = bp.deskSeat.y - 42
+      const bar = this.scene.add
+        .rectangle(bp.deskSeat.x, barY, 24, 2, 0x9be6ff, 0.55)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(4236)
+        .setVisible(false)
+      this.scanShimmers.set(id, { bar, baseY: barY, active: false })
     }
+
+    // Warm floor halo beneath active team huddles
+    this.huddleHalo = this.scene.add
+      .image(816, 500, 'fx_warm_glow')
+      .setScale(1.45)
+      .setTint(0xffc966)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0)
+      .setDepth(5)
   }
 
   private buildAmbientParticles() {
@@ -281,38 +330,233 @@ export default class AtmosphereFX {
     })
   }
 
-  setMode(mode: BackgroundMode) {
+  setMode(mode: BackgroundMode, instant = false) {
     this.mode = mode
-    const isDay = mode === BackgroundMode.DAY
-    this.sunbeams.forEach((b) => b.setVisible(isDay))
-    this.nightShade.setVisible(!isDay)
-    this.nightLamps.forEach((l) => l.setAlpha(isDay ? 0.08 : 0.6))
-    this.vignette.setAlpha(isDay ? 0.28 : 0.68)
+    const beamTint = mode === BackgroundMode.MORNING ? 0xfff5db : 0xffd088
+    this.sunbeams.forEach((b) => b.setTint(beamTint))
+    this.windowBounces.forEach((b) => b.setTint(beamTint))
+
+    const target =
+      mode === BackgroundMode.MORNING
+        ? {
+            sunbeamAlpha: 0.16,
+            bounceAlpha: 0.08,
+            nightShadeAlpha: 0,
+            lampAlpha: 0.05,
+            vignetteAlpha: 0.2,
+            moteAlpha: 0.28,
+          }
+        : mode === BackgroundMode.GOLDEN_HOUR
+        ? {
+            sunbeamAlpha: 0.27,
+            bounceAlpha: 0.17,
+            nightShadeAlpha: 0,
+            lampAlpha: 0.14,
+            vignetteAlpha: 0.3,
+            moteAlpha: 0.42,
+          }
+        : {
+            sunbeamAlpha: 0,
+            bounceAlpha: 0,
+            nightShadeAlpha: 0.46,
+            lampAlpha: 0.6,
+            vignetteAlpha: 0.66,
+            moteAlpha: 0,
+          }
+
+    if (this.modeTween) {
+      this.modeTween.stop()
+      this.modeTween = undefined
+    }
+
+    if (instant || this.reducedMotion) {
+      Object.assign(this.lightingState, target)
+      this.applyLightingFrame(0)
+      return
+    }
+
+    this.modeTween = this.scene.tweens.add({
+      targets: this.lightingState,
+      ...target,
+      duration: 650,
+      ease: 'Cubic.easeInOut',
+      onUpdate: () => this.applyLightingFrame(this.scene.time.now / 1000),
+      onComplete: () => {
+        this.modeTween = undefined
+      },
+    })
+  }
+
+  private applyLightingFrame(sec: number) {
+    const sb = this.lightingState.sunbeamAlpha
+    const bounce = this.lightingState.bounceAlpha
+    this.sunbeams.forEach((b, idx) => {
+      const wave = this.lowPower || this.reducedMotion ? 0 : Math.sin(sec * 0.7 + idx * 0.8) * 0.035
+      b.setVisible(sb > 0.005).setAlpha(Math.max(0, sb + wave))
+    })
+    this.windowBounces.forEach((b) => {
+      b.setVisible(bounce > 0.005).setAlpha(bounce)
+    })
+    const nAlpha = this.lightingState.nightShadeAlpha
+    this.nightShade.setVisible(nAlpha > 0.005).setAlpha(nAlpha)
+
+    const lampBase = this.lightingState.lampAlpha
+    this.nightLamps.forEach((l, idx) => {
+      const flicker =
+        this.lowPower || this.reducedMotion || lampBase < 0.2
+          ? 0
+          : Math.sin(sec * 2.1 + idx * 1.3) * 0.045
+      l.setAlpha(Math.max(0, lampBase + flicker))
+    })
+    this.vignette.setAlpha(this.lightingState.vignetteAlpha)
   }
 
   setLowPower(lowPower: boolean) {
     this.lowPower = lowPower
     const showParticles = !lowPower && !this.reducedMotion
-    this.motes.forEach((m) => m.sprite.setVisible(showParticles && this.mode === BackgroundMode.DAY))
+    this.motes.forEach((m) =>
+      m.sprite.setVisible(showParticles && this.lightingState.moteAlpha > 0.01)
+    )
     this.steam.forEach((s) => s.sprite.setVisible(showParticles))
+    if (!showParticles) {
+      this.scanShimmers.forEach((s) => s.bar.setVisible(false))
+      this.huddleHalo?.setAlpha(0)
+    }
+  }
+
+  setHuddleHalo(location: 'coffee_atrium' | 'boardroom' | null) {
+    if (!location) {
+      this.huddleHaloActive = false
+      this.huddleHalo.setAlpha(0)
+      return
+    }
+    const pos = location === 'boardroom' ? { x: 1136, y: 856 } : { x: 816, y: 500 }
+    this.huddleHalo.setPosition(pos.x, pos.y)
+    this.huddleHaloActive = true
+    if (this.lowPower || this.reducedMotion) {
+      this.huddleHalo.setAlpha(0.18)
+    }
   }
 
   syncAgentGlows(doc: OfficeStateDoc) {
     if (!doc?.agents) return
     for (const id of AGENT_ORDER) {
       const glow = this.monitorGlows.get(id)
+      const halo = this.deskHalos.get(id)
+      const shimmer = this.scanShimmers.get(id)
       const st = doc.agents[id]?.status || 'IDLE'
       if (!glow) continue
       if (st === 'WORKING') {
         glow.setTint(0x6fd8ff).setAlpha(0.68).setScale(0.95)
+        halo?.setTint(0x6fd8ff).setAlpha(0.28).setScale(0.75)
+        if (shimmer) {
+          shimmer.active = true
+          shimmer.bar.setVisible(!this.lowPower && !this.reducedMotion)
+        }
       } else if (st === 'ERROR') {
-        glow.setTint(0xff5252).setAlpha(0.75).setScale(1.05)
+        glow.setTint(0xff5252).setAlpha(0.78).setScale(1.05)
+        halo?.setTint(0xff5252).setAlpha(0.32).setScale(0.78)
+        if (shimmer) {
+          shimmer.active = false
+          shimmer.bar.setVisible(false)
+        }
       } else if (st === 'DONE') {
         glow.setTint(0x42eacb).setAlpha(0.5).setScale(0.85)
+        halo?.setTint(0x42eacb).setAlpha(0.22).setScale(0.7)
+        if (shimmer) {
+          shimmer.active = false
+          shimmer.bar.setVisible(false)
+        }
       } else {
-        glow.setTint(0xffd28a).setAlpha(this.mode === BackgroundMode.DAY ? 0.16 : 0.32).setScale(0.65)
+        glow
+          .setTint(0xffd28a)
+          .setAlpha(this.mode === BackgroundMode.NIGHT ? 0.32 : 0.16)
+          .setScale(0.65)
+        halo?.setAlpha(0)
+        if (shimmer) {
+          shimmer.active = false
+          shimmer.bar.setVisible(false)
+        }
       }
     }
+  }
+
+  /** Golden quadratic Bézier particle trail arcing from previous desk to next active desk */
+  spawnHandoffArc(fromX: number, fromY: number, toX: number, toY: number, colorHex = 0xffcf6e) {
+    if (this.lowPower || this.reducedMotion) return
+    const midX = (fromX + toX) * 0.5
+    const midY = Math.min(fromY, toY) - 68
+    for (let i = 0; i < 7; i++) {
+      const spark = this.scene.add
+        .image(fromX, fromY, 'fx_mote')
+        .setTint(colorHex)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(1.15 - i * 0.1)
+        .setAlpha(0)
+        .setDepth(4260)
+
+      this.scene.tweens.add({
+        targets: { t: 0 },
+        t: 1,
+        delay: i * 42,
+        duration: 580,
+        ease: 'Cubic.easeOut',
+        onUpdate: (tw) => {
+          const p = tw.getValue()
+          const u = 1 - p
+          const px = u * u * fromX + 2 * u * p * midX + p * p * toX
+          const py = u * u * fromY + 2 * u * p * midY + p * p * toY
+          spark.setPosition(px, py)
+          spark.setAlpha(Math.sin(p * Math.PI) * (0.95 - i * 0.08))
+        },
+        onComplete: () => spark.destroy(),
+      })
+    }
+  }
+
+  /** Crisp radial spark celebration when an agent completes a task */
+  spawnCompletionBurst(x: number, y: number) {
+    if (this.lowPower || this.reducedMotion) return
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2
+      const spark = this.scene.add
+        .image(x, y, 'fx_mote')
+        .setTint(i % 2 === 0 ? 0x58e2a0 : 0xffd873)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.9)
+        .setAlpha(0.9)
+        .setDepth(4262)
+
+      this.scene.tweens.add({
+        targets: spark,
+        x: x + Math.cos(ang) * 34,
+        y: y + Math.sin(ang) * 26 - 8,
+        scale: 0.35,
+        alpha: 0,
+        duration: 440,
+        ease: 'Cubic.easeOut',
+        onComplete: () => spark.destroy(),
+      })
+    }
+  }
+
+  /** Crisp ground pulse ripple when panning camera to an agent or Mini-Map room */
+  spawnFocusRing(x: number, y: number) {
+    if (this.reducedMotion) return
+    const ring = this.scene.add
+      .circle(x, y, 18)
+      .setStrokeStyle(2.5, 0xf5ba68, 0.92)
+      .setFillStyle(0xf5ba68, 0.08)
+      .setScale(0.35)
+      .setDepth(Math.max(8, y - 4))
+    this.scene.tweens.add({
+      targets: ring,
+      scale: 1.85,
+      alpha: 0,
+      duration: 460,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    })
   }
 
   /** Spawn a subtle footstep dust puff at world (x, y) */
@@ -341,29 +585,42 @@ export default class AtmosphereFX {
   }
 
   update(t: number, dt: number) {
-    if (this.lowPower || this.reducedMotion) return
     const sec = t / 1000
+    this.applyLightingFrame(sec)
+    if (this.lowPower || this.reducedMotion) return
     const dts = Math.min(dt, 80) / 1000
 
-    // Gentle sunlit window breathing
-    if (this.mode === BackgroundMode.DAY) {
-      this.sunbeams.forEach((b, idx) => {
-        b.setAlpha(0.2 + Math.sin(sec * 0.7 + idx * 0.8) * 0.04)
-      })
-      for (const m of this.motes) {
+    // Dust motes (visible across Morning & Golden Hour, cross-faded cleanly)
+    const moteBase = this.lightingState.moteAlpha
+    for (const m of this.motes) {
+      if (moteBase <= 0.01) {
+        m.sprite.setVisible(false)
+      } else {
         m.sprite.setVisible(true)
         m.sprite.setPosition(
           m.baseX + Math.sin(sec * m.speed + m.phase) * m.driftX,
           m.baseY + Math.cos(sec * m.speed * 0.8 + m.phase) * 9
         )
-        m.sprite.setAlpha(0.22 + Math.abs(Math.sin(sec * 1.1 + m.phase)) * 0.35)
+        m.sprite.setAlpha(moteBase * (0.55 + Math.abs(Math.sin(sec * 1.1 + m.phase)) * 0.7))
       }
-    } else {
-      // Cozy subtle incandescent lamp warmth flicker at night
-      this.motes.forEach((m) => m.sprite.setVisible(false))
-      this.nightLamps.forEach((l, idx) => {
-        l.setAlpha(0.56 + Math.sin(sec * 2.1 + idx * 1.3) * 0.05)
-      })
+    }
+
+    // Active monitor scanline shimmer
+    for (const [id, item] of this.scanShimmers.entries()) {
+      if (!item.active) {
+        item.bar.setVisible(false)
+        continue
+      }
+      item.bar.setVisible(true)
+      const offset = ((sec * 16 + id.length * 3) % 10) - 5
+      item.bar.setY(item.baseY + offset)
+      item.bar.setAlpha(0.35 + Math.sin(sec * 5) * 0.18)
+    }
+
+    // Active team huddle floor aura pulse
+    if (this.huddleHaloActive) {
+      this.huddleHalo.setAlpha(0.24 + Math.sin(sec * 2.4) * 0.07)
+      this.huddleHalo.setScale(1.42 + Math.sin(sec * 1.6) * 0.06)
     }
 
     // Coffee & atrium steam wisps

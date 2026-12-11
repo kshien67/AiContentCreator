@@ -1,4 +1,5 @@
 export enum BackgroundMode {
-  DAY,
+  MORNING,
+  GOLDEN_HOUR,
   NIGHT,
 }

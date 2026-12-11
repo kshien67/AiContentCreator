@@ -3,7 +3,10 @@ import styled, { keyframes } from 'styled-components'
 import Chip from '@mui/material/Chip'
 import BoltIcon from '@mui/icons-material/Bolt'
 import ForumIcon from '@mui/icons-material/Forum'
+import MyLocationIcon from '@mui/icons-material/MyLocation'
 
+import phaserGame from './PhaserGame'
+import Game from './scenes/Game'
 import { useAppDispatch, useAppSelector } from './hooks'
 import LoginDialog from './components/LoginDialog'
 import ComputerDialog from './components/ComputerDialog'
@@ -12,6 +15,8 @@ import Chat from './components/Chat'
 import HelperButtonGroup from './components/HelperButtonGroup'
 import MobileVirtualJoystick from './components/MobileVirtualJoystick'
 import WorldOverlay from './components/WorldOverlay'
+import StudioMiniMap from './components/StudioMiniMap'
+import OdometerNumber from './components/OdometerNumber'
 import { openComputerDialog } from './stores/ComputerStore'
 import { openWhiteboardDialog } from './stores/WhiteboardStore'
 import { AGENT_BLUEPRINTS, AGENT_ORDER } from './types/StudioTypes'
@@ -92,10 +97,11 @@ const BrandMark = styled.div`
   }
 `
 
-const AgentChipBtn = styled.button`
+const AgentChipBtn = styled.button<{ $focused?: boolean }>`
   appearance: none;
-  border: 1px solid rgba(235, 202, 152, 0.14);
-  background: var(--studio-surface-raised);
+  border: 1px solid
+    ${(p) => (p.$focused ? 'var(--studio-accent)' : 'rgba(235, 202, 152, 0.14)')};
+  background: ${(p) => (p.$focused ? 'rgba(229, 155, 62, 0.16)' : 'var(--studio-surface-raised)')};
   color: var(--studio-ink);
   border-radius: 999px;
   padding: 5px 11px;
@@ -106,7 +112,9 @@ const AgentChipBtn = styled.button`
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease, transform var(--dur-press) var(--ease-press);
+  box-shadow: ${(p) => (p.$focused ? '0 0 0 2px rgba(229, 155, 62, 0.2)' : 'none')};
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease,
+    transform var(--dur-press) var(--ease-press);
 
   @media (hover: hover) and (pointer: fine) {
     &:hover {
@@ -117,6 +125,28 @@ const AgentChipBtn = styled.button`
 
   &:active {
     transform: scale(0.96);
+    transition-duration: 0ms;
+  }
+`
+
+const ReturnYouBtn = styled.button`
+  appearance: none;
+  border: 1px solid var(--studio-border-strong);
+  background: rgba(229, 155, 62, 0.18);
+  color: var(--studio-accent-bright);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform var(--dur-press) var(--ease-press);
+
+  &:active {
+    transform: scale(0.95);
     transition-duration: 0ms;
   }
 `
@@ -213,6 +243,7 @@ function App() {
   const skillsDoc = useAppSelector((state) => state.studio.skillsDoc)
   const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
   const wsConnection = useAppSelector((state) => state.studio.wsConnection)
+  const focusedAgentId = useAppSelector((state) => state.user.focusedAgentId)
 
   const modalOpen = avatarDialogOpen || computerDialogOpen || whiteboardDialogOpen
 
@@ -233,15 +264,30 @@ function App() {
             const ag = officeState.agents[id]
             const st = ag?.status || 'IDLE'
             const lvl = skillsDoc?.agents?.[id]?.level
+            const isFocused = focusedAgentId === id
             return (
               <AgentChipBtn
                 key={id}
                 type="button"
+                $focused={isFocused}
                 onClick={() => {
                   studioSfx.play('tap')
-                  dispatch(openComputerDialog({ computerId: id, agentId: id }))
+                  if (isFocused) {
+                    dispatch(openComputerDialog({ computerId: id, agentId: id }))
+                  } else {
+                    const game = phaserGame.scene.keys.game as Game
+                    if (game?.panToAgent) {
+                      game.panToAgent(id)
+                    } else {
+                      dispatch(openComputerDialog({ computerId: id, agentId: id }))
+                    }
+                  }
                 }}
-                title={`${bp.name} — ${bp.zone}: ${ag?.task_summary || ''}`}
+                title={
+                  isFocused
+                    ? `Click again to open ${bp.name}'s workstation`
+                    : `Focus camera on ${bp.name} (${bp.zone}: ${ag?.task_summary || ''})`
+                }
               >
                 <span
                   aria-hidden="true"
@@ -255,16 +301,30 @@ function App() {
                 <span>{bp.name}</span>
                 {st === 'WORKING' && ag?.progress_pct != null ? (
                   <span style={{ color: 'var(--studio-info)', fontSize: 11 }}>
-                    {Math.round(ag.progress_pct)}%
+                    <OdometerNumber value={Math.round(ag.progress_pct)} suffix="%" />
                   </span>
                 ) : lvl ? (
                   <span style={{ color: 'var(--studio-accent-bright)', fontSize: 10.5, fontWeight: 700 }}>
-                    Lv {lvl}
+                    <OdometerNumber prefix="Lv " value={lvl} />
                   </span>
                 ) : null}
               </AgentChipBtn>
             )
           })}
+          {focusedAgentId && (
+            <ReturnYouBtn
+              type="button"
+              onClick={() => {
+                studioSfx.play('tap')
+                const game = phaserGame.scene.keys.game as Game
+                game?.returnToProducer()
+              }}
+              title="Return camera to Producer (You)"
+            >
+              <MyLocationIcon style={{ fontSize: 13 }} />
+              <span>Back to You</span>
+            </ReturnYouBtn>
+          )}
         </PillGroup>
 
         <PillGroup>
@@ -277,7 +337,9 @@ function App() {
             />
           )}
           <StatusMeta>
-            <span>Series Day {officeState.studio.active_series_day}</span>
+            <span>
+              Series Day <OdometerNumber value={officeState.studio.active_series_day} />
+            </span>
             <span className="sep" aria-hidden="true" />
             <span
               className="live"
@@ -292,7 +354,7 @@ function App() {
                   background: wsConnection === 'live' ? '#58b882' : '#e59b3e',
                 }}
               />
-              {wsConnection === 'live' ? 'Live' : '30 fps'}
+              {wsConnection === 'live' ? 'Live' : '60 fps'}
             </span>
           </StatusMeta>
         </PillGroup>
@@ -331,7 +393,12 @@ function App() {
         </>
       )}
 
-      {!modalOpen && <HelperButtonGroup />}
+      {!modalOpen && (
+        <>
+          <HelperButtonGroup />
+          <StudioMiniMap />
+        </>
+      )}
     </Backdrop>
   )
 }

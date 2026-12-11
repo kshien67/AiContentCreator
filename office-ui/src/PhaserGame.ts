@@ -17,8 +17,8 @@ const config: Phaser.Types.Core.GameConfig = {
     powerPreference: 'high-performance',
   },
   fps: {
-    target: 30, // Section 8 Performance Guardrail: cap rendering to 30 FPS for local FFmpeg
-    forceSetTimeOut: true,
+    target: 60, // Balanced Cozy Studio smooth 60 FPS (FFmpeg Low-Power Guardrail pauses ambient FX)
+    forceSetTimeOut: false,
   },
   scale: {
     mode: Phaser.Scale.ScaleModes.RESIZE,
