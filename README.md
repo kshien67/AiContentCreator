@@ -81,8 +81,9 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 - **Authentic Pixel-Art Tiled Office (`46 x 34` tiles)**: Built from SkyOffice's Phaser 3 engine, real LimeZu `Modern_Office` / `FloorAndGround` / `Generic` / `Basement` PNG tilesets, animated 4-directional RPG character spritesheets (`adam`, `ash`, `lucy`, `nancy`), and animated parallax Day/Night pixel sky clouds.
 - **Warm Golden-Hour Lighting, Shadows & Motion (`AtmosphereFX.ts`)**: Diagonal golden-hour window sunbeams, sunlit floating dust motes, soft oval contact shadows grounded under every character, wall ambient-occlusion bands, active monitor cyan glows, coffee-machine steam wisps, subtle footstep dust puffs, and a Cozy Warm-Lamp Night Mode with twilight multiply tint + 11 flickering Edison warm lamp pools.
 - **Autonomous Agent Movement, Discussions & Skill Learning**: Idle agents naturally roam the Central Coffee Atrium and automatically gather in the Coffee Atrium or Briefing Boardroom to hold multi-turn brainstorms (or trigger on demand via **Start Huddle**, the **Huddles & Learning** whiteboard tab, or `/discuss [topic]` in chat). Uses **Gemini 2.5 Flash** when configured with a rich built-in Simmer & Cut Studio fallback, automatically saving new ideas to `config/my_ideas.json`, appending production rules to `memory/creative_playbook.json`, and leveling up agent XP & skills in `memory/agent_skills.json`.
-- **Custom 5-Department Floor Plan**: Dedicated rooms sized for **Elena** (Research Library), **Marcus** (Screening Room), **Devon** (Editing Bay with primary + render-node rigs), **Chloe** (Design Studio), **Maya** (Growth & Social Ops), plus a **Briefing Boardroom** and a full-width **Central Coffee & Pool Atrium** (`scripts/generate_skyoffice_map.py`).
-- **Interactive SkyOffice Controls & UI**: Walk with **WASD / Arrow keys**, press **`E`** to sit on any chair, press **`R`** at any agent computer to inspect their **Workstation Console & Skills** (`ComputerDialog`) or at any whiteboard to open **Studio Intake, Huddles & Playbook** (`WhiteboardDialog`), click any AI agent directly, switch avatars via `LoginDialog`, or press **`Enter`** to run `/discuss`, `/idea`, `/creator`, and `/demo` commands inside Studio Chat.
+- **Razor-Sharp In-World Typography (`WorldOverlay.tsx` + `OverlayBridge.ts`)**: All room plaques, clickable agent nameplates, warm huddle speech bubbles, keyboard keycap prompts (`Press E` / `Press R`), monitor status badges, and floating `+XP` toasts render in a native ClearType HTML/DOM screen-space overlay locked to integer pixel transforms—staying razor-sharp at every zoom level (0.65× to 2.25×).
+- **Custom 5-Department Floor Plan & Enriched Atrium**: Dedicated rooms sized for **Elena** (Research Library), **Marcus** (Screening Room), **Devon** (Editing Bay with primary + render-node rigs), **Chloe** (Design Studio), **Maya** (Growth & Social Ops), plus a **Briefing Boardroom** and a full-width **Central Coffee & Pool Atrium** with three inlaid lounge rugs, sofa/coffee table huddle seating, espresso corner, flanking plants, and personal-space separation so agents never overlap (`scripts/generate_skyoffice_map.py`).
+- **Gather-Style Studio HUD & Controls**: Walk with **WASD / Arrow keys**, press **`E`** to sit on any chair, press **`R`** at any agent computer to inspect their **Workstation Console & Skills** (`ComputerDialog`) or at any whiteboard to open **Studio Intake, Huddles & Playbook** (`WhiteboardDialog`), toggle the collapsible left **Chat & Huddles Drawer** (`Enter` / `ESC`) to run `/discuss`, `/idea`, `/creator`, and `/demo`, or use the centered bottom **Producer Dock** for instant Huddles, Day/Night lighting, Fit Studio, and Floor Simulation.
 - **FFmpeg Performance Guardrail**: Phaser locked to **30 FPS**; automatically pauses dust motes, steam wisps, footstep puffs, and parallax cloud animations (**Low-Power Mode**) whenever `office_state.json` reports Devon is `WORKING` (and respects `prefers-reduced-motion`).
 
 ### 3. CLI State Bus & Tests
@@ -96,6 +97,19 @@ Or hot-reload development mode (FastAPI on `:8765` + Vite HMR on `http://localho
 # Run test suite
 .venv\Scripts\python.exe -m pytest -q
 ```
+
+---
+
+## Installed Agent Skills & Plugins
+
+This studio workflow uses the following global Antigravity skills and plugins for visual design, UI motion, and engineering rigor:
+
+| Skill / Plugin | Source | Location / Install Method | Purpose |
+|---|---|---|---|
+| **UI/UX Pro Max** (`ui-ux-pro-max`) | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | `~/.gemini/config/skills/ui-ux-pro-max/SKILL.md` | Design system intelligence, color palettes, typography pairings, contrast & accessibility guidelines |
+| **FrontendDesign** (`frontend-design`) | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design) | `~/.gemini/config/skills/frontend-design/SKILL.md` | Distinctive, non-templated visual direction, layout hierarchy, and intentional typography |
+| **UIAnimation** (`ui-animation`) | [mblode/agent-skills](https://github.com/mblode/agent-skills/tree/main/skills/ui-animation) | `~/.gemini/config/skills/ui-animation/SKILL.md` | Spring physics, easing curves, micro-interactions, motion performance, and reduced-motion discipline |
+| **Superpowers** | Antigravity Agent Marketplace (`antigravity-plugins-partners/plugin/superpowers`) | Agent Marketplace Plugin | Structured brainstorming, step-by-step planning, systematic debugging, and code review workflows |
 
 ---
 
