@@ -2,6 +2,8 @@
 
 Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.12**, **FastAPI**, and a **Gather.town-style 2D Pixel-Art Virtual Office** adapted from open-source [**SkyOffice**](https://github.com/kevinshen56714/SkyOffice) (**Phaser 3 + React + MUI + Custom 5-Department Tiled Map & LimeZu Pixel Tilesets**).
 
+> **New here?** Read the step-by-step **[User Guide (`USER_GUIDE.md`)](USER_GUIDE.md)** with end-to-end Mermaid workflow diagrams, a 5-minute offline test drive, and a full real-world Reel walkthrough.
+
 ---
 
 ## Studio Roster
@@ -64,7 +66,8 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   └── install_sidecar.ps1       # Installs .antigravity/sidecar.json into global Antigravity config
 ├── api_server.py                 # FastAPI WebSocket (/ws/state), Intake, Pipeline Trigger & Huddle/Skills REST API
 ├── orchestrator.py               # Master Orchestrator (inbox watcher, full pipeline runner & --daily-sync)
-└── tests/                        # Pytest suite (Phases 1-4, intake, security, API & WebSocket)
+├── USER_GUIDE.md                 # Beginner's Playbook, Workflow Diagrams, Examples & Troubleshooting
+└── tests/                        # Pytest suite (Phases 1-7B, intake, security, API, WebSocket & audit regressions)
 ```
 
 ---
