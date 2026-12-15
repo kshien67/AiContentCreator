@@ -35,9 +35,11 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── settings.yaml.example     # Template for API keys, Telegram, IG Graph & R2 settings
 │   ├── agent_skill_bindings.json # Per-agent marketing & design SKILL.md bindings
 │   ├── creators_watchlist.json   # Dynamic creator watchlist (Office UI, Telegram, or manual edit)
+│   ├── content_calendar.json     # Phase 7B 14-day content calendar slots
 │   ├── my_ideas.json             # Queued cooking ideas (auto-categorized: quick_meal | budget | series_story)
 │   └── series_state.json         # Persistent multi-episode challenge tracker
 ├── core/
+│   ├── content_calendar.py       # Phase 7B calendar slot planner & staged_publish sync
 │   ├── intake.py                 # Unified deduplicating intake for creators & ideas
 │   ├── jsonstore.py              # Cross-process FileLock + atomic temp-file JSON writer
 │   ├── llm_client.py             # Unified LLM router (Gemini / Ollama / LM Studio / offline) + full SKILL.md injection
@@ -304,3 +306,5 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 - [x] **Phase 6A** — Studio Control Center & Review Hub (`core/studio_review.py`, `/api/outputs`, `/api/analytics`, `/api/system/doctor`, `/api/daily-sync`, plus in-browser 9:16 Reel player, 1080×1080 cover grid check, Hook Weights chart & System Health Doctor in `office-ui/`)
 - [x] **Phase 6B** — Production Floor Pro v2 (`agents/editor.py` word-by-word karaoke `.ass` captions & optional offline `tts_bgm` SAPI5 voiceover; `agents/thumbnailer.py` Chloe A/B Cover Variants `cover_a.jpg` / `cover_b.jpg` + `/api/outputs/{project}/cover-variant` one-click Review Hub switcher)
 - [x] **Phase 6C** — Turnkey Operations Suite (`scripts/setup_wizard.py` guided configurator + `--check` System Doctor CLI, and `scripts/start_studio.ps1` unified supervisor launching Virtual Office + Inbox Watcher + Telegram Bot)
+- [x] **Phase 7A** — In-Browser EDL & Caption Editor (`PUT /api/outputs/{project}/caption`, `GET/PUT /api/outputs/{project}/edl`, `POST /api/outputs/{project}/rerender`, plus instant caption editing, cut reordering/trims & re-render controls in `ReelReviewPanel.tsx`)
+- [x] **Phase 7B** — Visual Content Calendar & Series Planner (`core/content_calendar.py`, `config/content_calendar.json`, `/api/calendar*`, and 14-day interactive scheduling & backlog drag/click board in `ContentCalendarPanel.tsx` synced with `staged_publish.json`)

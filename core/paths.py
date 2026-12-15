@@ -25,6 +25,7 @@ SETTINGS_FILE = CONFIG_DIR / "settings.yaml"
 CREATORS_FILE = CONFIG_DIR / "creators_watchlist.json"
 IDEAS_FILE = CONFIG_DIR / "my_ideas.json"
 SERIES_FILE = CONFIG_DIR / "series_state.json"
+CALENDAR_FILE = CONFIG_DIR / "content_calendar.json"
 AGENT_SKILL_BINDINGS_FILE = CONFIG_DIR / "agent_skill_bindings.json"
 PRODUCT_MARKETING_FILE = ROOT / ".agents" / "product-marketing.md"
 GLOBAL_SKILLS_DIR = Path(

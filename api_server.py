@@ -19,8 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import orchestrator
-from agents import publisher, researcher, state_manager, studio_discussions
-from core import intake, paths, settings, studio_review
+from agents import editor, publisher, researcher, state_manager, studio_discussions, thumbnailer
+from core import content_calendar, intake, paths, settings, studio_review
 from core.jsonstore import read_json
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
@@ -85,6 +85,43 @@ class ApprovePublishIn(BaseModel):
 
 class CoverVariantIn(BaseModel):
     variant: Literal["A", "B"]
+
+
+class CaptionUpdateIn(BaseModel):
+    caption: str = Field(..., min_length=1, max_length=2200)
+
+
+class EdlCutPatchIn(BaseModel):
+    clip: str = Field(..., min_length=1, max_length=200)
+    start_sec: float = Field(..., ge=0.0)
+    end_sec: float = Field(..., gt=0.0)
+    framing: Literal["overhead", "side_tripod", "closeup_handheld"] = "closeup_handheld"
+    motion_hint: Literal["micro_zoom", "static", "cut_on_action"] = "cut_on_action"
+    role: Literal["payoff_hook", "prep", "cook_action", "plating", "outro"] = "cook_action"
+    overlay_text: str = Field("", max_length=200)
+    notes: str = Field("", max_length=300)
+
+
+class EdlUpdateIn(BaseModel):
+    hook_text: Optional[str] = Field(None, min_length=1, max_length=300)
+    cover_headline: Optional[str] = Field(None, max_length=120)
+    cuts: Optional[list[EdlCutPatchIn]] = None
+
+
+class RerenderIn(BaseModel):
+    dry_run: bool = False
+    use_whisper: bool = False
+    audio_mode: Optional[Literal["asmr_bgm", "voiceover_bgm", "tts_bgm"]] = None
+    caption_style: Optional[Literal["karaoke", "classic"]] = None
+
+
+class CalendarScheduleIn(BaseModel):
+    item_type: Literal["output", "idea"]
+    item_id: str = Field(..., min_length=1, max_length=120)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: Optional[str] = Field(None, pattern=r"^\d{2}:\d{2}$")
+    series_day: Optional[int] = Field(None, ge=1, le=999)
+    notes: str = Field("", max_length=300)
 
 
 class DailySyncIn(BaseModel):
@@ -406,6 +443,116 @@ def choose_output_cover_variant(project: str, body: CoverVariantIn) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/outputs/{project}/edl")
+def get_output_edl(project: str) -> dict:
+    try:
+        return studio_review.get_project_edl(project)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/api/outputs/{project}/caption")
+def update_output_caption(project: str, body: CaptionUpdateIn) -> dict:
+    try:
+        return studio_review.save_project_caption(project, body.caption)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/api/outputs/{project}/edl")
+def update_output_edl(project: str, body: EdlUpdateIn) -> dict:
+    try:
+        return studio_review.save_project_edl(project, body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/outputs/{project}/rerender")
+async def rerender_output_project(project: str, body: Optional[RerenderIn] = None) -> dict:
+    req = body or RerenderIn()
+    try:
+        safe_project = paths.sanitize_project_name(project)
+        ws_dir = paths.WORKSPACE_DIR / safe_project
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not (ws_dir / "edl.json").is_file():
+        raise HTTPException(status_code=404, detail=f"Missing workspace/{safe_project}/edl.json")
+    if _pipeline_lock.locked():
+        raise HTTPException(status_code=409, detail="A pipeline render is already in progress.")
+
+    def _run_rerender() -> tuple[dict, dict, Optional[dict]]:
+        ed_res = editor.render_reel(
+            safe_project,
+            dry_run=req.dry_run,
+            use_whisper=req.use_whisper,
+            audio_mode=req.audio_mode,
+            caption_style=req.caption_style,
+        )
+        chloe_res = thumbnailer.create_cover(safe_project, dry_run=req.dry_run)
+        qa_res = None
+        if not req.dry_run and (paths.OUTPUT_DIR / safe_project / "final_reel.mp4").is_file():
+            qa_res = publisher.run_preflight_qa(safe_project)
+        return ed_res, chloe_res, qa_res
+
+    async with _pipeline_lock:
+        try:
+            ed_res, chloe_res, qa_res = await asyncio.to_thread(_run_rerender)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=publisher._redact_secret(str(exc))) from exc
+
+    return {
+        "ok": True,
+        "project": safe_project,
+        "editor": ed_res,
+        "thumbnailer": chloe_res,
+        "qa": qa_res,
+        "state": state_manager.get_state(),
+    }
+
+
+# ------------------------------------------------------------------ Phase 7B: Visual Content Calendar
+@app.get("/api/calendar")
+def get_content_calendar(start_date: Optional[str] = None, days: int = 14) -> dict:
+    try:
+        return content_calendar.get_calendar_view(start_date=start_date, days=days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/calendar/schedule")
+def schedule_calendar_item(body: CalendarScheduleIn) -> dict:
+    try:
+        return content_calendar.schedule_item(
+            item_type=body.item_type,
+            item_id=body.item_id,
+            date=body.date,
+            time_str=body.time,
+            series_day=body.series_day,
+            notes=body.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.delete("/api/calendar/schedule/{item_type}/{item_id}")
+def delete_calendar_item(item_type: str, item_id: str) -> dict:
+    try:
+        return content_calendar.unschedule_item(item_type, item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/analytics")

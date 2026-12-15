@@ -9,8 +9,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from core import intake, media, paths, settings, skill_loader
 from core.jsonstore import now_iso, read_json, write_json
+from core.schemas import EdlDocument
 
 ALLOWED_OUTPUT_MEDIA: dict[str, str] = {
     "final_reel.mp4": "video/mp4",
@@ -230,6 +233,150 @@ def select_cover_variant(project: str, variant: str) -> dict[str, Any]:
         "active_variant": v,
         "cover_ab": ab_data,
     }
+
+
+def get_project_edl(project: str) -> dict[str, Any]:
+    """Return validated `workspace/<project>/edl.json` and available inbox video clips."""
+    safe_proj = paths.sanitize_project_name(project)
+    ws_base = paths.WORKSPACE_DIR.resolve()
+    edl_path = (paths.WORKSPACE_DIR / safe_proj / "edl.json").resolve()
+    if not edl_path.is_relative_to(ws_base):
+        raise ValueError(f"EDL path escapes studio root: {project!r}")
+    if not edl_path.is_file():
+        raise FileNotFoundError(f"Missing workspace/{safe_proj}/edl.json")
+
+    raw = read_json(edl_path, None)
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid EDL JSON in workspace/{safe_proj}/edl.json")
+
+    inbox_dir = paths.project_inbox(safe_proj)
+    available_clips = [p.name for p in media.list_video_clips(inbox_dir)] if inbox_dir.is_dir() else []
+    return {
+        "project": safe_proj,
+        "edl": raw,
+        "available_clips": available_clips,
+    }
+
+
+def save_project_caption(project: str, caption: str) -> dict[str, Any]:
+    """Validate (< 2,200 chars) and atomically save `output/<project>/caption.txt`."""
+    safe_proj = paths.sanitize_project_name(project)
+    clean = str(caption or "").strip()
+    if not clean:
+        raise ValueError("Caption cannot be empty.")
+    if len(clean) > 2200:
+        raise ValueError(f"Caption exceeds Instagram's 2,200 char limit ({len(clean)} chars).")
+
+    out_base = paths.OUTPUT_DIR.resolve()
+    out_dir = (paths.OUTPUT_DIR / safe_proj).resolve()
+    ws_dir = paths.WORKSPACE_DIR / safe_proj
+    if not out_dir.is_relative_to(out_base):
+        raise ValueError(f"Output path escapes studio root: {project!r}")
+    if not out_dir.is_dir() and not (ws_dir / "edl.json").is_file():
+        raise FileNotFoundError(f"Project '{safe_proj}' not found in output/ or workspace/")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caption_path = out_dir / "caption.txt"
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=str(out_dir),
+        prefix=".caption_",
+        suffix=".txt",
+        delete=False,
+    ) as tf:
+        tf.write(clean + "\n")
+        tmp_path = Path(tf.name)
+    try:
+        os.replace(tmp_path, caption_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+    return {
+        "ok": True,
+        "project": safe_proj,
+        "caption": clean,
+        "caption_len": len(clean),
+    }
+
+
+def save_project_edl(project: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """Merge edited `hook_text`, `cover_headline`, and `cuts` into `workspace/<project>/edl.json`."""
+    safe_proj = paths.sanitize_project_name(project)
+    ws_base = paths.WORKSPACE_DIR.resolve()
+    edl_path = (paths.WORKSPACE_DIR / safe_proj / "edl.json").resolve()
+    if not edl_path.is_relative_to(ws_base):
+        raise ValueError(f"EDL path escapes studio root: {project!r}")
+    if not edl_path.is_file():
+        raise FileNotFoundError(f"Missing workspace/{safe_proj}/edl.json")
+
+    current = read_json(edl_path, None)
+    if not isinstance(current, dict):
+        raise ValueError(f"Invalid EDL JSON in workspace/{safe_proj}/edl.json")
+
+    merged = dict(current)
+    if "hook_text" in patch and patch["hook_text"] is not None:
+        hook_clean = str(patch["hook_text"]).strip()
+        if not hook_clean:
+            raise ValueError("hook_text cannot be blank.")
+        merged["hook_text"] = hook_clean
+
+    if "cover_headline" in patch and patch["cover_headline"] is not None:
+        merged["cover_headline"] = str(patch["cover_headline"]).strip()
+
+    if "cuts" in patch and patch["cuts"] is not None:
+        raw_cuts = patch["cuts"]
+        if not isinstance(raw_cuts, list) or len(raw_cuts) == 0:
+            raise ValueError("EDL must contain at least 1 cut.")
+        inbox_dir = paths.project_inbox(safe_proj)
+        has_inbox = inbox_dir.is_dir() and bool(media.list_video_clips(inbox_dir))
+        norm_cuts: list[dict[str, Any]] = []
+        total_dur = 0.0
+        for idx, c in enumerate(raw_cuts):
+            if not isinstance(c, dict):
+                raise ValueError(f"Cut {idx} must be an object.")
+            clip_name = str(c.get("clip") or "").strip()
+            if has_inbox:
+                try:
+                    paths.resolve_inbox_clip(clip_name, inbox_dir)
+                except FileNotFoundError as exc:
+                    raise ValueError(str(exc)) from exc
+            elif not clip_name or any(ch in clip_name for ch in ("/", "\\", ":", "\x00")) or ".." in clip_name:
+                raise ValueError(f"Invalid clip reference in EDL: {clip_name!r}")
+
+            start_sec = round(float(c.get("start_sec", 0.0)), 3)
+            end_sec = round(float(c.get("end_sec", 0.0)), 3)
+            if end_sec < start_sec + 0.2:
+                raise ValueError(f"Cut {idx}: end_sec ({end_sec}) must exceed start_sec ({start_sec}) by >= 0.2s")
+
+            norm_cut = {
+                "cut_index": idx,
+                "clip": clip_name,
+                "start_sec": start_sec,
+                "end_sec": end_sec,
+                "framing": str(c.get("framing") or "closeup_handheld"),
+                "motion_hint": str(c.get("motion_hint") or "cut_on_action"),
+                "role": str(c.get("role") or ("payoff_hook" if idx == 0 else "cook_action")),
+                "overlay_text": str(c.get("overlay_text") or "").strip(),
+                "notes": str(c.get("notes") or "").strip(),
+            }
+            norm_cuts.append(norm_cut)
+            total_dur += end_sec - start_sec
+
+        merged["cuts"] = norm_cuts
+        merged["target_duration_sec"] = round(max(4.0, min(89.0, total_dur)), 2)
+        merged["avg_cut_sec"] = round(max(0.4, min(6.0, total_dur / len(norm_cuts))), 2)
+
+    try:
+        validated = EdlDocument.model_validate(merged)
+    except ValidationError as exc:
+        raise ValueError(f"Invalid EDL update: {exc}") from exc
+
+    out_doc = validated.model_dump()
+    write_json(edl_path, out_doc)
+    return {"ok": True, "project": safe_proj, "edl": out_doc}
 
 
 def get_analytics_summary() -> dict[str, Any]:

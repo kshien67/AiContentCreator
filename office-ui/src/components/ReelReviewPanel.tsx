@@ -2,11 +2,19 @@ import React, { useCallback, useEffect, useState } from 'react'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import Alert from '@mui/material/Alert'
+import TextField from '@mui/material/TextField'
+import MenuItem from '@mui/material/MenuItem'
+import IconButton from '@mui/material/IconButton'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import PublishIcon from '@mui/icons-material/Publish'
 import GridOnIcon from '@mui/icons-material/GridOn'
 import RefreshIcon from '@mui/icons-material/Refresh'
+import SaveIcon from '@mui/icons-material/Save'
+import EditIcon from '@mui/icons-material/Edit'
+import MovieCreationIcon from '@mui/icons-material/MovieCreation'
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
 
 import { studioSfx } from '../services/StudioSfx'
 
@@ -17,6 +25,24 @@ export interface CoverVariantMeta {
   source_frame?: string
   laplacian_var?: number
   appetite_warmth?: number
+}
+
+export interface EdlCutDraft {
+  cut_index: number
+  clip: string
+  start_sec: number
+  end_sec: number
+  framing: 'overhead' | 'side_tripod' | 'closeup_handheld'
+  motion_hint: 'micro_zoom' | 'static' | 'cut_on_action'
+  role: 'payoff_hook' | 'prep' | 'cook_action' | 'plating' | 'outro'
+  overlay_text: string
+  notes?: string
+}
+
+export interface EdlDraft {
+  hook_text: string
+  cover_headline: string
+  cuts: EdlCutDraft[]
 }
 
 export interface OutputProjectItem {
@@ -87,6 +113,15 @@ export default function ReelReviewPanel({
   const [previewVariant, setPreviewVariant] = useState<'A' | 'B'>('A')
   const [swappingVariant, setSwappingVariant] = useState(false)
   const [coverBust, setCoverBust] = useState<number>(() => Date.now())
+  const [captionDraft, setCaptionDraft] = useState('')
+  const [savingCaption, setSavingCaption] = useState(false)
+  const [edlOpen, setEdlOpen] = useState(false)
+  const [edlLoading, setEdlLoading] = useState(false)
+  const [edlSaving, setEdlSaving] = useState<'save' | 'rerender' | null>(null)
+  const [edlDraft, setEdlDraft] = useState<EdlDraft | null>(null)
+  const [availableClips, setAvailableClips] = useState<string[]>([])
+  const [captionStyle, setCaptionStyle] = useState<'karaoke' | 'classic'>('karaoke')
+  const [audioMode, setAudioMode] = useState<'asmr_bgm' | 'tts_bgm'>('asmr_bgm')
 
   const loadOutputs = useCallback(async () => {
     try {
@@ -114,6 +149,158 @@ export default function ReelReviewPanel({
     setPreviewVariant(selected?.cover_ab?.active_variant === 'B' ? 'B' : 'A')
   }, [selected?.project, selected?.cover_ab?.active_variant])
 
+  useEffect(() => {
+    setCaptionDraft(selected?.caption || '')
+  }, [selected?.project, selected?.caption])
+
+  useEffect(() => {
+    setEdlDraft(null)
+    setAvailableClips([])
+  }, [selected?.project])
+
+  const loadEdlForSelected = useCallback(async (project: string) => {
+    setEdlLoading(true)
+    try {
+      const res = await fetch(`/api/outputs/${encodeURIComponent(project)}/edl`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Could not load EDL')
+      const doc = data.edl || {}
+      setEdlDraft({
+        hook_text: doc.hook_text || '',
+        cover_headline: doc.cover_headline || '',
+        cuts: (doc.cuts || []).map((c: any, i: number) => ({
+          cut_index: i,
+          clip: c.clip || '',
+          start_sec: Number(c.start_sec ?? 0),
+          end_sec: Number(c.end_sec ?? 1),
+          framing: c.framing || 'closeup_handheld',
+          motion_hint: c.motion_hint || 'cut_on_action',
+          role: c.role || 'cook_action',
+          overlay_text: c.overlay_text || '',
+          notes: c.notes || '',
+        })),
+      })
+      setAvailableClips(data.available_clips || [])
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setEdlLoading(false)
+    }
+  }, [onNotice])
+
+  const handleToggleEdlEditor = async () => {
+    if (!selected) return
+    const next = !edlOpen
+    setEdlOpen(next)
+    studioSfx.play('tap')
+    if (next && !edlDraft) {
+      await loadEdlForSelected(selected.project)
+    }
+  }
+
+  const handleSaveCaption = async () => {
+    if (!selected || savingCaption) return
+    const trimmed = captionDraft.trim()
+    if (!trimmed) {
+      onNotice('Error: Caption cannot be empty.')
+      return
+    }
+    setSavingCaption(true)
+    studioSfx.play('tap')
+    try {
+      const res = await fetch(`/api/outputs/${encodeURIComponent(selected.project)}/caption`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caption: trimmed }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Could not save caption')
+      studioSfx.play('saved')
+      onNotice(`${selected.project}: caption saved (${data.caption_len} chars).`)
+      await loadOutputs()
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setSavingCaption(false)
+    }
+  }
+
+  const handleMoveCut = (idx: number, delta: -1 | 1) => {
+    if (!edlDraft) return
+    const nextIdx = idx + delta
+    if (nextIdx < 0 || nextIdx >= edlDraft.cuts.length) return
+    const copy = [...edlDraft.cuts]
+    const [item] = copy.splice(idx, 1)
+    copy.splice(nextIdx, 0, item)
+    setEdlDraft({
+      ...edlDraft,
+      cuts: copy.map((c, i) => ({ ...c, cut_index: i })),
+    })
+  }
+
+  const handleUpdateCut = (idx: number, patch: Partial<EdlCutDraft>) => {
+    if (!edlDraft) return
+    setEdlDraft({
+      ...edlDraft,
+      cuts: edlDraft.cuts.map((c, i) => (i === idx ? { ...c, ...patch } : c)),
+    })
+  }
+
+  const handleSaveEdl = async (rerenderAfter: boolean) => {
+    if (!selected || !edlDraft || edlSaving) return
+    setEdlSaving(rerenderAfter ? 'rerender' : 'save')
+    studioSfx.play('tap')
+    try {
+      const saveRes = await fetch(`/api/outputs/${encodeURIComponent(selected.project)}/edl`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hook_text: edlDraft.hook_text,
+          cover_headline: edlDraft.cover_headline,
+          cuts: edlDraft.cuts.map((c) => ({
+            clip: c.clip,
+            start_sec: Number(c.start_sec),
+            end_sec: Number(c.end_sec),
+            framing: c.framing,
+            motion_hint: c.motion_hint,
+            role: c.role,
+            overlay_text: c.overlay_text,
+            notes: c.notes || '',
+          })),
+        }),
+      })
+      const saveData = await saveRes.json()
+      if (!saveRes.ok) throw new Error(saveData.detail || 'Could not save EDL')
+
+      if (rerenderAfter) {
+        const renRes = await fetch(`/api/outputs/${encodeURIComponent(selected.project)}/rerender`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dry_run: false,
+            use_whisper: false,
+            audio_mode: audioMode,
+            caption_style: captionStyle,
+          }),
+        })
+        const renData = await renRes.json()
+        if (!renRes.ok) throw new Error(renData.detail || 'Re-render failed')
+        setCoverBust(Date.now())
+        onNotice(
+          `${selected.project}: re-rendered (${captionStyle}, ${audioMode}) + refreshed A/B covers.`
+        )
+      } else {
+        onNotice(`${selected.project}: EDL updated (${edlDraft.cuts.length} cuts).`)
+      }
+      studioSfx.play('saved')
+      await loadOutputs()
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setEdlSaving(null)
+    }
+  }
+
   const handleSelectCoverVariant = async (variant: 'A' | 'B') => {
     if (!selected || swappingVariant) return
     setSwappingVariant(true)
@@ -139,9 +326,10 @@ export default function ReelReviewPanel({
   }
 
   const handleCopyCaption = async () => {
-    if (!selected?.caption) return
+    const txt = captionDraft || selected?.caption
+    if (!txt) return
     try {
-      await navigator.clipboard.writeText(selected.caption)
+      await navigator.clipboard.writeText(txt)
       studioSfx.play('saved')
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
@@ -285,6 +473,15 @@ export default function ReelReviewPanel({
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Button
                   size="small"
+                  variant={edlOpen ? 'contained' : 'outlined'}
+                  color="secondary"
+                  startIcon={<EditIcon />}
+                  onClick={handleToggleEdlEditor}
+                >
+                  {edlOpen ? 'Hide EDL Editor' : 'Edit EDL & Re-render'}
+                </Button>
+                <Button
+                  size="small"
                   variant="outlined"
                   startIcon={<CheckCircleOutlineIcon />}
                   disabled={busyAction !== null}
@@ -323,12 +520,12 @@ export default function ReelReviewPanel({
                 </div>
                 {selected.reel_url ? (
                   <video
-                    key={selected.reel_url}
+                    key={`${selected.reel_url}-${coverBust}`}
                     controls
                     playsInline
                     preload="metadata"
-                    src={selected.reel_url}
-                    poster={selected.cover_url || undefined}
+                    src={`${selected.reel_url}?v=${coverBust}`}
+                    poster={selected.cover_url ? `${selected.cover_url}?v=${coverBust}` : undefined}
                     style={{
                       width: 196,
                       aspectRatio: '9 / 16',
@@ -525,34 +722,241 @@ export default function ReelReviewPanel({
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: 12.5 }}>
-                      Caption ({selected.caption_len} / 2200 chars)
-                    </strong>
-                    <Button
-                      size="small"
-                      startIcon={<ContentCopyIcon />}
-                      disabled={!selected.caption}
-                      onClick={handleCopyCaption}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <strong
+                      style={{
+                        fontSize: 12.5,
+                        color: captionDraft.length > 2200 ? '#f07167' : 'var(--studio-ink)',
+                      }}
                     >
-                      {copied ? 'Copied ✓' : 'Copy'}
-                    </Button>
+                      IG Caption ({captionDraft.length} / 2200 chars)
+                    </strong>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <Button
+                        size="small"
+                        startIcon={<ContentCopyIcon />}
+                        disabled={!captionDraft.trim()}
+                        onClick={handleCopyCaption}
+                      >
+                        {copied ? 'Copied ✓' : 'Copy'}
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="secondary"
+                        startIcon={<SaveIcon />}
+                        disabled={savingCaption || !captionDraft.trim() || captionDraft.length > 2200}
+                        onClick={handleSaveCaption}
+                      >
+                        {savingCaption ? 'Saving...' : 'Save Caption'}
+                      </Button>
+                    </div>
                   </div>
-                  <div
-                    style={{
-                      whiteSpace: 'pre-wrap',
-                      fontSize: 12.5,
-                      lineHeight: 1.48,
-                      color: 'var(--studio-ink)',
-                      maxHeight: 220,
-                      overflowY: 'auto',
-                    }}
-                  >
-                    {selected.caption || 'No caption.txt generated yet.'}
-                  </div>
+                  <TextField
+                    multiline
+                    minRows={5}
+                    maxRows={9}
+                    size="small"
+                    color="secondary"
+                    fullWidth
+                    placeholder="Write or refine Instagram caption, ingredients, CTA & hashtags..."
+                    value={captionDraft}
+                    onChange={(e) => setCaptionDraft(e.target.value)}
+                    inputProps={{ 'aria-label': 'Edit Instagram caption' }}
+                  />
                 </div>
               </div>
             </div>
+
+            {edlOpen && (
+              <div
+                style={{
+                  background: 'var(--studio-surface-raised)',
+                  borderRadius: 12,
+                  padding: 14,
+                  border: '1px solid var(--studio-border-strong)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>Phase 7A — Interactive EDL & Caption Studio</strong>
+                    <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)' }}>
+                      Adjust hook, cover headline, cut trims & karaoke lines, then re-render with Devon + Chloe.
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <TextField
+                      select
+                      size="small"
+                      label="Captions"
+                      value={captionStyle}
+                      onChange={(e) => setCaptionStyle(e.target.value as 'karaoke' | 'classic')}
+                      style={{ minWidth: 125 }}
+                    >
+                      <MenuItem value="karaoke">Karaoke</MenuItem>
+                      <MenuItem value="classic">Classic</MenuItem>
+                    </TextField>
+                    <TextField
+                      select
+                      size="small"
+                      label="Audio"
+                      value={audioMode}
+                      onChange={(e) => setAudioMode(e.target.value as 'asmr_bgm' | 'tts_bgm')}
+                      style={{ minWidth: 135 }}
+                    >
+                      <MenuItem value="asmr_bgm">ASMR + BGM</MenuItem>
+                      <MenuItem value="tts_bgm">Local TTS + BGM</MenuItem>
+                    </TextField>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<SaveIcon />}
+                      disabled={!edlDraft || edlSaving !== null}
+                      onClick={() => handleSaveEdl(false)}
+                    >
+                      {edlSaving === 'save' ? 'Saving...' : 'Save EDL'}
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="primary"
+                      startIcon={<MovieCreationIcon />}
+                      disabled={!edlDraft || edlSaving !== null}
+                      onClick={() => handleSaveEdl(true)}
+                    >
+                      {edlSaving === 'rerender' ? 'Rendering...' : 'Save EDL & Re-render'}
+                    </Button>
+                  </div>
+                </div>
+
+                {edlLoading ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)' }}>Loading workspace EDL...</div>
+                ) : !edlDraft ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)' }}>
+                    No editable EDL loaded for this project.
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <TextField
+                        size="small"
+                        label="Hook Line (0.5s opening caption)"
+                        value={edlDraft.hook_text}
+                        onChange={(e) => setEdlDraft({ ...edlDraft, hook_text: e.target.value })}
+                        fullWidth
+                      />
+                      <TextField
+                        size="small"
+                        label="Cover Variant A Headline (3–5 words)"
+                        value={edlDraft.cover_headline}
+                        onChange={(e) => setEdlDraft({ ...edlDraft, cover_headline: e.target.value })}
+                        fullWidth
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {edlDraft.cuts.map((cut, idx) => (
+                        <div
+                          key={`${idx}-${cut.clip}-${cut.start_sec}`}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '56px 130px 78px 78px 130px 1fr 68px',
+                            gap: 8,
+                            alignItems: 'center',
+                            padding: '8px 10px',
+                            borderRadius: 9,
+                            background: 'var(--studio-bg)',
+                            border: '1px solid var(--studio-border)',
+                          }}
+                        >
+                          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--studio-accent)' }}>
+                            #{idx + 1} · {Math.max(0, cut.end_sec - cut.start_sec).toFixed(1)}s
+                          </div>
+                          {availableClips.length > 0 ? (
+                            <TextField
+                              select
+                              size="small"
+                              label="Clip"
+                              value={cut.clip}
+                              onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
+                            >
+                              {availableClips.map((c) => (
+                                <MenuItem key={c} value={c}>
+                                  {c}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          ) : (
+                            <TextField
+                              size="small"
+                              label="Clip"
+                              value={cut.clip}
+                              onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
+                            />
+                          )}
+                          <TextField
+                            size="small"
+                            type="number"
+                            label="Start"
+                            inputProps={{ step: 0.1, min: 0 }}
+                            value={cut.start_sec}
+                            onChange={(e) => handleUpdateCut(idx, { start_sec: Number(e.target.value) })}
+                          />
+                          <TextField
+                            size="small"
+                            type="number"
+                            label="End"
+                            inputProps={{ step: 0.1, min: 0.2 }}
+                            value={cut.end_sec}
+                            onChange={(e) => handleUpdateCut(idx, { end_sec: Number(e.target.value) })}
+                          />
+                          <TextField
+                            select
+                            size="small"
+                            label="Framing"
+                            value={cut.framing}
+                            onChange={(e) =>
+                              handleUpdateCut(idx, { framing: e.target.value as EdlCutDraft['framing'] })
+                            }
+                          >
+                            <MenuItem value="closeup_handheld">Closeup</MenuItem>
+                            <MenuItem value="side_tripod">Side Tripod</MenuItem>
+                            <MenuItem value="overhead">Overhead</MenuItem>
+                          </TextField>
+                          <TextField
+                            size="small"
+                            label="Overlay / Karaoke Cue"
+                            value={cut.overlay_text}
+                            onChange={(e) => handleUpdateCut(idx, { overlay_text: e.target.value })}
+                          />
+                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <IconButton
+                              size="small"
+                              aria-label={`Move cut ${idx + 1} up`}
+                              disabled={idx === 0}
+                              onClick={() => handleMoveCut(idx, -1)}
+                            >
+                              <ArrowUpwardIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              aria-label={`Move cut ${idx + 1} down`}
+                              disabled={idx === edlDraft.cuts.length - 1}
+                              onClick={() => handleMoveCut(idx, 1)}
+                            >
+                              <ArrowDownwardIcon fontSize="small" />
+                            </IconButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

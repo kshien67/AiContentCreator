@@ -22,6 +22,7 @@ import { pushChatMessage } from '../stores/ChatStore'
 import { AGENT_BLUEPRINTS } from '../types/StudioTypes'
 import { studioSfx } from '../services/StudioSfx'
 import ReelReviewPanel from './ReelReviewPanel'
+import ContentCalendarPanel from './ContentCalendarPanel'
 import AnalyticsDoctorPanel from './AnalyticsDoctorPanel'
 
 const backdropFade = keyframes`
@@ -65,7 +66,7 @@ const Backdrop = styled.div`
 
 const Wrapper = styled.div`
   width: 100%;
-  max-width: 1140px;
+  max-width: 1200px;
   height: 100%;
   margin: 0 auto;
   background: var(--studio-surface);
@@ -119,7 +120,7 @@ const CardPanel = styled.div`
 const SegmentedTabs = styled.div`
   position: relative;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 3px;
   border-radius: 11px;
   background: var(--studio-bg);
@@ -130,7 +131,7 @@ const SegmentedSlider = styled.div<{ $index: number }>`
   position: absolute;
   top: 3px;
   left: 3px;
-  width: calc((100% - 6px) / 6);
+  width: calc((100% - 6px) / 7);
   height: calc(100% - 6px);
   border-radius: 8px;
   background: var(--studio-accent-soft);
@@ -150,10 +151,10 @@ const SegmentedBtn = styled.button<{ $active: boolean }>`
   appearance: none;
   border: 0;
   background: transparent;
-  padding: 7px 10px;
+  padding: 7px 6px;
   border-radius: 8px;
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -420,7 +421,9 @@ export default function WhiteboardDialog() {
                     ? 3
                     : activeTab === 'review'
                     ? 4
-                    : 5
+                    : activeTab === 'calendar'
+                    ? 5
+                    : 6
                 }
               />
               <SegmentedBtn
@@ -457,6 +460,13 @@ export default function WhiteboardDialog() {
                 onClick={() => dispatch(setWhiteboardTab('review'))}
               >
                 Review hub
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'calendar'}
+                onClick={() => dispatch(setWhiteboardTab('calendar'))}
+              >
+                Calendar
               </SegmentedBtn>
               <SegmentedBtn
                 type="button"
@@ -894,6 +904,8 @@ export default function WhiteboardDialog() {
         )}
 
         {activeTab === 'review' && <ReelReviewPanel onNotice={setNotice} />}
+
+        {activeTab === 'calendar' && <ContentCalendarPanel onNotice={setNotice} />}
 
         {activeTab === 'analytics' && <AnalyticsDoctorPanel onNotice={setNotice} />}
       </Wrapper>
