@@ -45,7 +45,8 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── paths.py                  # Canonical studio paths (override via SIMMER_ROOT)
 │   ├── schemas.py                # Pydantic v2 contracts for shared JSON documents
 │   ├── settings.py               # YAML loader + SIMMER__<SECTION>__<KEY> env overrides
-│   └── skill_loader.py           # Loads bound SKILL.md playbooks + .agents/product-marketing.md into prompts
+│   ├── skill_loader.py           # Loads bound SKILL.md playbooks + .agents/product-marketing.md into prompts
+│   └── studio_review.py          # Phase 6A Review Hub media resolver, Hook/Playbook analytics & System Doctor
 ├── memory/
 │   ├── hook_library.json         # Weighted hook & pacing templates
 │   ├── creative_playbook.json    # Self-updating editorial rules learned from IG metrics & huddles
@@ -286,3 +287,4 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 - [x] **Phase 3** — Production Floor: Marcus (`agents/director.py`), Devon (`agents/editor.py`) & Chloe (`agents/thumbnailer.py`)
 - [x] **Phase 5** — SkyOffice Phaser 3 Virtual Office with Warm Lighting, Shadows & Autonomous Agent Discussions (`api_server.py` + `office-ui/`)
 - [x] **Phase 4** — Maya (`agents/publisher.py`: Pre-Flight QA Gate, R2/Supabase Temp Storage, IG Graph API Auto-Publisher & Insights Sync) + `orchestrator.py` & Live Virtual Office Pipeline Trigger
+- [x] **Phase 6A** — Studio Control Center & Review Hub (`core/studio_review.py`, `/api/outputs`, `/api/analytics`, `/api/system/doctor`, `/api/daily-sync`, plus in-browser 9:16 Reel player, 1080×1080 cover grid check, Hook Weights chart & System Health Doctor in `office-ui/`)

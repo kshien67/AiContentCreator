@@ -1,0 +1,300 @@
+"""Backend aggregation for Phase 6A: Reel Review Hub, Hook/Playbook Analytics & System Doctor."""
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from core import intake, media, paths, settings, skill_loader
+from core.jsonstore import read_json
+
+ALLOWED_OUTPUT_MEDIA: dict[str, str] = {
+    "final_reel.mp4": "video/mp4",
+    "cover.jpg": "image/jpeg",
+}
+
+
+def resolve_output_media(project: str, filename: str) -> tuple[Path, str]:
+    """Resolve `output/<project>/<filename>` strictly for allowlisted media types."""
+    safe_project = paths.sanitize_project_name(project)
+    fname = str(filename or "").strip()
+    if fname not in ALLOWED_OUTPUT_MEDIA:
+        raise ValueError(f"Disallowed output media file: {filename!r}")
+
+    out_base = paths.OUTPUT_DIR.resolve()
+    target = (paths.OUTPUT_DIR / safe_project / fname).resolve()
+    if not target.is_relative_to(out_base):
+        raise ValueError(f"Output media path escapes studio root: {project!r}")
+    if not target.is_file():
+        raise FileNotFoundError(f"Output media not found: output/{safe_project}/{fname}")
+    return target, ALLOWED_OUTPUT_MEDIA[fname]
+
+
+def _safe_read_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        data = read_json(path, {})
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _derive_output_status(
+    *,
+    has_reel: bool,
+    qa_error: str,
+    receipt: dict[str, Any],
+    staged: dict[str, Any],
+) -> str:
+    if qa_error and receipt.get("mode") != "published":
+        return "qa_failed"
+    mode = str(receipt.get("mode") or "")
+    if mode == "published":
+        return "published"
+    staged_status = str(staged.get("status") or "")
+    if staged_status == "awaiting_approval":
+        return "staged_approval"
+    if staged_status == "scheduled":
+        return "staged_scheduled"
+    if mode == "dry_run" and receipt.get("qa_passed"):
+        return "dry_run_ready"
+    if has_reel:
+        return "rendered"
+    return "empty"
+
+
+def list_output_projects() -> list[dict[str, Any]]:
+    """List every project directory inside `output/` with video, cover, caption, and QA metadata."""
+    paths.ensure_dirs()
+    if not paths.OUTPUT_DIR.is_dir():
+        return []
+
+    items: list[dict[str, Any]] = []
+    for entry in paths.OUTPUT_DIR.iterdir():
+        if not entry.is_dir() or entry.name.startswith(".") or entry.name.startswith("_"):
+            continue
+        try:
+            proj = paths.sanitize_project_name(entry.name)
+        except ValueError:
+            continue
+
+        ws_dir = paths.WORKSPACE_DIR / proj
+        edl = _safe_read_json(ws_dir / "edl.json")
+        receipt = _safe_read_json(entry / "publish_receipt.json")
+        staged = _safe_read_json(entry / "staged_publish.json")
+
+        reel_path = entry / "final_reel.mp4"
+        cover_path = entry / "cover.jpg"
+        caption_path = entry / "caption.txt"
+        qa_log_path = entry / "qa_error.log"
+
+        has_reel = reel_path.is_file()
+        has_cover = cover_path.is_file()
+        has_caption = caption_path.is_file()
+
+        caption = ""
+        if has_caption:
+            try:
+                caption = caption_path.read_text(encoding="utf-8").strip()
+            except Exception:
+                caption = ""
+
+        qa_error = ""
+        if qa_log_path.is_file():
+            try:
+                qa_error = qa_log_path.read_text(encoding="utf-8").strip()
+            except Exception:
+                qa_error = ""
+
+        reel_size_mb = round(reel_path.stat().st_size / (1024 * 1024), 2) if has_reel else 0.0
+        qa_probe = (receipt.get("qa") or {}).get("probe") or (staged.get("qa") or {}).get("probe") or {}
+        duration_sec = qa_probe.get("duration_sec") or edl.get("target_duration_sec")
+        brief = edl.get("caption_brief") if isinstance(edl.get("caption_brief"), dict) else {}
+
+        mtimes = [entry.stat().st_mtime]
+        for p in (reel_path, cover_path, caption_path, entry / "publish_receipt.json", entry / "staged_publish.json", qa_log_path):
+            if p.is_file():
+                mtimes.append(p.stat().st_mtime)
+
+        status = _derive_output_status(
+            has_reel=has_reel,
+            qa_error=qa_error,
+            receipt=receipt,
+            staged=staged,
+        )
+
+        items.append(
+            {
+                "project": proj,
+                "status": status,
+                "dish_title": brief.get("dish_title") or proj.replace("_", " ").title(),
+                "estimated_cost": brief.get("estimated_cost") or "",
+                "cook_time_min": brief.get("cook_time_min"),
+                "template_used": edl.get("template_used") or "",
+                "source_type": edl.get("source_type") or "",
+                "hook_text": edl.get("hook_text") or "",
+                "cuts_count": len(edl.get("cuts") or []),
+                "duration_sec": round(float(duration_sec), 2) if duration_sec else None,
+                "reel_size_mb": reel_size_mb,
+                "has_reel": has_reel,
+                "has_cover": has_cover,
+                "has_caption": has_caption,
+                "caption": caption,
+                "caption_len": len(caption),
+                "qa_probe": qa_probe,
+                "qa_error": qa_error,
+                "receipt": receipt or None,
+                "staged": staged or None,
+                "reel_url": f"/api/outputs/{proj}/media/final_reel.mp4" if has_reel else None,
+                "cover_url": f"/api/outputs/{proj}/media/cover.jpg" if has_cover else None,
+                "updated_at_ts": max(mtimes),
+            }
+        )
+
+    items.sort(key=lambda x: float(x["updated_at_ts"]), reverse=True)
+    return items
+
+
+def get_analytics_summary() -> dict[str, Any]:
+    """Return sorted hook templates, playbook rules, IG analytics totals, and series state."""
+    paths.ensure_dirs()
+    hook_doc = read_json(paths.HOOK_LIBRARY_FILE, {"version": 1, "weight_rules": {}, "templates": []}) or {}
+    playbook_doc = read_json(paths.PLAYBOOK_FILE, {"version": 1, "rules": {}, "notes": [], "learning_history": []}) or {}
+    analytics_doc = read_json(
+        paths.ANALYTICS_FILE,
+        {"version": 1, "updated_at": None, "baseline": {"window": 10, "score": None, "post_ids": []}, "posts": []},
+    ) or {}
+    series_doc = read_json(paths.SERIES_FILE, {"version": 1, "current_day": 1, "currency": "RM", "episodes": []}) or {}
+
+    templates = list(hook_doc.get("templates") or [])
+    templates.sort(key=lambda t: float(t.get("weight_score") or 0.0), reverse=True)
+
+    posts = list(analytics_doc.get("posts") or [])
+    views = sum(int(p.get("views") or 0) for p in posts)
+    reach = sum(int(p.get("reach") or 0) for p in posts)
+    saved = sum(int(p.get("saved") or 0) for p in posts)
+    shares = sum(int(p.get("shares") or 0) for p in posts)
+    watch_vals = [float(p.get("avg_watch_time") or 0.0) for p in posts if float(p.get("avg_watch_time") or 0.0) > 0]
+    avg_watch = round(sum(watch_vals) / len(watch_vals), 2) if watch_vals else 0.0
+
+    return {
+        "hook_templates": templates,
+        "weight_rules": hook_doc.get("weight_rules") or {},
+        "playbook": {
+            "updated_at": playbook_doc.get("updated_at"),
+            "rules": playbook_doc.get("rules") or {},
+            "notes": list(playbook_doc.get("notes") or []),
+            "learning_history": list(playbook_doc.get("learning_history") or [])[-12:],
+        },
+        "analytics": {
+            "updated_at": analytics_doc.get("updated_at"),
+            "baseline": analytics_doc.get("baseline") or {"window": 10, "score": None, "post_ids": []},
+            "totals": {
+                "posts": len(posts),
+                "views": views,
+                "reach": reach,
+                "saved": saved,
+                "shares": shares,
+                "avg_watch_time": avg_watch,
+            },
+            "posts": posts[-15:],
+        },
+        "series": series_doc,
+    }
+
+
+def run_system_doctor() -> dict[str, Any]:
+    """Inspect studio dependencies, API key readiness (booleans only!), and asset counts."""
+    paths.ensure_dirs()
+    ffmpeg_exe = media.get_ffmpeg_exe()
+    sys_ffmpeg = shutil.which("ffmpeg")
+    ffmpeg_source = "system" if sys_ffmpeg else ("bundled" if ffmpeg_exe else "missing")
+
+    whisper_ok = importlib.util.find_spec("faster_whisper") is not None
+
+    provider = str(settings.get("llm.provider", "auto") or "auto").strip().lower()
+    gemini_set = bool(str(settings.get("gemini.api_key", "") or "").strip())
+    ollama_model = str(settings.get("llm.ollama_model", "gemma3:4b") or "gemma3:4b")
+    llm_ready = (
+        (provider == "gemini" and gemini_set)
+        or provider in {"ollama", "lmstudio", "auto"}
+    )
+
+    tg_ok = bool(str(settings.get("telegram.bot_token", "") or "").strip()) and bool(
+        str(settings.get("telegram.chat_id", "") or "").strip()
+    )
+
+    storage_provider = str(settings.get("storage.provider", "r2") or "r2").strip().lower()
+    r2_ok = all(
+        bool(str(settings.get(f"storage.r2.{k}", "") or "").strip())
+        for k in ("account_id", "access_key_id", "secret_access_key", "bucket", "public_base_url")
+    )
+    sb_ok = all(
+        bool(str(settings.get(f"storage.supabase.{k}", "") or "").strip())
+        for k in ("url", "service_key", "bucket")
+    )
+    storage_ok = r2_ok if storage_provider == "r2" else (sb_ok if storage_provider == "supabase" else False)
+
+    ig_ok = bool(str(settings.get("instagram.ig_user_id", "") or "").strip()) and bool(
+        str(settings.get("instagram.access_token", "") or "").strip()
+    )
+    graph_ver = str(settings.get("instagram.graph_api_version", "v23.0") or "v23.0")
+
+    sidecar_installed = (
+        Path.home() / ".gemini" / "config" / "sidecars" / "simmer_daily_studio_learning_sync" / "sidecar.json"
+    ).is_file()
+
+    all_skills = skill_loader.get_all_equipped_skills()
+    equipped_count = sum(len(v) for v in all_skills.values())
+
+    bgm_tracks = (
+        len([p for p in paths.BGM_DIR.iterdir() if p.is_file() and p.suffix.lower() in media.AUDIO_EXTENSIONS])
+        if paths.BGM_DIR.is_dir()
+        else 0
+    )
+    inbox_count = (
+        len(
+            [
+                d
+                for d in paths.INBOX_DIR.iterdir()
+                if d.is_dir() and not d.name.startswith(".") and media.list_video_clips(d)
+            ]
+        )
+        if paths.INBOX_DIR.is_dir()
+        else 0
+    )
+    outputs_count = len(list_output_projects())
+
+    return {
+        "python_version": sys.version.split()[0],
+        "ffmpeg": {"ok": bool(ffmpeg_exe), "source": ffmpeg_source},
+        "faster_whisper": {"ok": whisper_ok},
+        "llm": {
+            "provider": provider,
+            "gemini_key_set": gemini_set,
+            "ollama_model": ollama_model,
+            "ready": llm_ready,
+        },
+        "telegram": {"configured": tg_ok},
+        "storage": {
+            "provider": storage_provider,
+            "r2_configured": r2_ok,
+            "supabase_configured": sb_ok,
+            "configured": storage_ok,
+        },
+        "instagram": {"configured": ig_ok, "graph_api_version": graph_ver},
+        "sidecar": {"installed": sidecar_installed},
+        "skills": {"equipped_count": equipped_count},
+        "assets": {
+            "creators_count": len(intake.list_creators(status=None)),
+            "ideas_count": len(intake.list_ideas(status=None)),
+            "bgm_tracks": bgm_tracks,
+            "inbox_projects": inbox_count,
+            "output_projects": outputs_count,
+        },
+        "ready_offline": bool(ffmpeg_exe),
+        "ready_live_publish": bool(ffmpeg_exe and storage_ok and ig_ok),
+    }

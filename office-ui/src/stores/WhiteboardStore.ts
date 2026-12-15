@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 
-export type WhiteboardTab = 'ideas' | 'creators' | 'huddles' | 'pipeline'
+export type WhiteboardTab = 'ideas' | 'creators' | 'huddles' | 'pipeline' | 'review' | 'analytics'
 
 export const whiteboardSlice = createSlice({
   name: 'whiteboard',

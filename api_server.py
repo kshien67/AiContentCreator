@@ -19,8 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import orchestrator
-from agents import researcher, state_manager, studio_discussions
-from core import intake, paths, settings
+from agents import publisher, researcher, state_manager, studio_discussions
+from core import intake, paths, settings, studio_review
 from core.jsonstore import read_json
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
@@ -76,6 +76,15 @@ class PipelineRunIn(BaseModel):
     use_whisper: bool = False
     immediate: bool = False
     background: bool = False
+
+
+class ApprovePublishIn(BaseModel):
+    dry_run: bool = False
+    immediate: bool = True
+
+
+class DailySyncIn(BaseModel):
+    dry_run: bool = True
 
 
 class AgentStatusIn(BaseModel):
@@ -333,6 +342,83 @@ async def run_production_pipeline(body: PipelineRunIn) -> dict:
         "pipeline": result,
         "state": state_manager.get_state(),
     }
+
+
+# ------------------------------------------------------------------ Phase 6A: Review Hub, Analytics & Doctor
+@app.get("/api/outputs")
+def get_output_projects() -> dict:
+    return {"outputs": studio_review.list_output_projects()}
+
+
+@app.get("/api/outputs/{project}/media/{filename}")
+def get_output_media(project: str, filename: str) -> FileResponse:
+    try:
+        fpath, mime = studio_review.resolve_output_media(project, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path=str(fpath), media_type=mime)
+
+
+@app.post("/api/outputs/{project}/approve")
+async def approve_output_publish(project: str, body: Optional[ApprovePublishIn] = None) -> dict:
+    req = body or ApprovePublishIn()
+    try:
+        safe_project = paths.sanitize_project_name(project)
+        ws_dir = paths.WORKSPACE_DIR / safe_project
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not (ws_dir / "edl.json").is_file():
+        raise HTTPException(status_code=404, detail=f"Missing workspace/{safe_project}/edl.json")
+
+    if _pipeline_lock.locked():
+        raise HTTPException(status_code=409, detail="A pipeline or publish task is already running.")
+
+    async with _pipeline_lock:
+        try:
+            result = await asyncio.to_thread(
+                publisher.publish_project,
+                safe_project,
+                dry_run=req.dry_run,
+                immediate=req.immediate,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=publisher._redact_secret(str(exc))) from exc
+
+    return {
+        "ok": bool(result.get("ok")),
+        "result": result,
+        "state": state_manager.get_state(),
+    }
+
+
+@app.get("/api/analytics")
+def get_analytics() -> dict:
+    return studio_review.get_analytics_summary()
+
+
+@app.post("/api/daily-sync")
+async def trigger_daily_sync(body: Optional[DailySyncIn] = None) -> dict:
+    req = body or DailySyncIn()
+    if _scan_lock.locked():
+        raise HTTPException(status_code=409, detail="Elena scan or daily sync is already in progress.")
+    async with _scan_lock:
+        result = await asyncio.to_thread(
+            orchestrator.run_daily_sync,
+            dry_run=req.dry_run,
+            non_interactive=True,
+        )
+    return {
+        "sync": result,
+        "state": state_manager.get_state(),
+    }
+
+
+@app.get("/api/system/doctor")
+def get_system_doctor() -> dict:
+    return studio_review.run_system_doctor()
 
 
 # ------------------------------------------------------------------ WebSocket live state

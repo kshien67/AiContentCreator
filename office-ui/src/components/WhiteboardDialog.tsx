@@ -21,6 +21,8 @@ import { closeWhiteboardDialog, setWhiteboardTab } from '../stores/WhiteboardSto
 import { pushChatMessage } from '../stores/ChatStore'
 import { AGENT_BLUEPRINTS } from '../types/StudioTypes'
 import { studioSfx } from '../services/StudioSfx'
+import ReelReviewPanel from './ReelReviewPanel'
+import AnalyticsDoctorPanel from './AnalyticsDoctorPanel'
 
 const backdropFade = keyframes`
   from { opacity: 0; }
@@ -63,7 +65,7 @@ const Backdrop = styled.div`
 
 const Wrapper = styled.div`
   width: 100%;
-  max-width: 980px;
+  max-width: 1140px;
   height: 100%;
   margin: 0 auto;
   background: var(--studio-surface);
@@ -117,7 +119,7 @@ const CardPanel = styled.div`
 const SegmentedTabs = styled.div`
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(112px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 3px;
   border-radius: 11px;
   background: var(--studio-bg);
@@ -128,7 +130,7 @@ const SegmentedSlider = styled.div<{ $index: number }>`
   position: absolute;
   top: 3px;
   left: 3px;
-  width: calc(25% - 1.5px);
+  width: calc((100% - 6px) / 6);
   height: calc(100% - 6px);
   border-radius: 8px;
   background: var(--studio-accent-soft);
@@ -414,7 +416,11 @@ export default function WhiteboardDialog() {
                     ? 1
                     : activeTab === 'huddles'
                     ? 2
-                    : 3
+                    : activeTab === 'pipeline'
+                    ? 3
+                    : activeTab === 'review'
+                    ? 4
+                    : 5
                 }
               />
               <SegmentedBtn
@@ -444,6 +450,20 @@ export default function WhiteboardDialog() {
                 onClick={() => dispatch(setWhiteboardTab('pipeline'))}
               >
                 Series and floor
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'review'}
+                onClick={() => dispatch(setWhiteboardTab('review'))}
+              >
+                Review hub
+              </SegmentedBtn>
+              <SegmentedBtn
+                type="button"
+                $active={activeTab === 'analytics'}
+                onClick={() => dispatch(setWhiteboardTab('analytics'))}
+              >
+                Analytics
               </SegmentedBtn>
             </SegmentedTabs>
             <Button
@@ -872,6 +892,10 @@ export default function WhiteboardDialog() {
             </div>
           </CardPanel>
         )}
+
+        {activeTab === 'review' && <ReelReviewPanel onNotice={setNotice} />}
+
+        {activeTab === 'analytics' && <AnalyticsDoctorPanel onNotice={setNotice} />}
       </Wrapper>
     </Backdrop>
   )
