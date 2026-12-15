@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from core import intake, media, paths, settings, skill_loader
-from core.jsonstore import read_json
+from core.jsonstore import now_iso, read_json, write_json
 
 ALLOWED_OUTPUT_MEDIA: dict[str, str] = {
     "final_reel.mp4": "video/mp4",
     "cover.jpg": "image/jpeg",
+    "cover_a.jpg": "image/jpeg",
+    "cover_b.jpg": "image/jpeg",
 }
 
 
@@ -88,11 +92,15 @@ def list_output_projects() -> list[dict[str, Any]]:
 
         reel_path = entry / "final_reel.mp4"
         cover_path = entry / "cover.jpg"
+        cover_a_path = entry / "cover_a.jpg"
+        cover_b_path = entry / "cover_b.jpg"
+        cover_ab = _safe_read_json(entry / "cover_ab.json")
         caption_path = entry / "caption.txt"
         qa_log_path = entry / "qa_error.log"
 
         has_reel = reel_path.is_file()
         has_cover = cover_path.is_file()
+        has_cover_b = cover_b_path.is_file()
         has_caption = caption_path.is_file()
 
         caption = ""
@@ -115,7 +123,17 @@ def list_output_projects() -> list[dict[str, Any]]:
         brief = edl.get("caption_brief") if isinstance(edl.get("caption_brief"), dict) else {}
 
         mtimes = [entry.stat().st_mtime]
-        for p in (reel_path, cover_path, caption_path, entry / "publish_receipt.json", entry / "staged_publish.json", qa_log_path):
+        for p in (
+            reel_path,
+            cover_path,
+            cover_a_path,
+            cover_b_path,
+            entry / "cover_ab.json",
+            caption_path,
+            entry / "publish_receipt.json",
+            entry / "staged_publish.json",
+            qa_log_path,
+        ):
             if p.is_file():
                 mtimes.append(p.stat().st_mtime)
 
@@ -141,6 +159,7 @@ def list_output_projects() -> list[dict[str, Any]]:
                 "reel_size_mb": reel_size_mb,
                 "has_reel": has_reel,
                 "has_cover": has_cover,
+                "has_cover_b": has_cover_b,
                 "has_caption": has_caption,
                 "caption": caption,
                 "caption_len": len(caption),
@@ -148,14 +167,69 @@ def list_output_projects() -> list[dict[str, Any]]:
                 "qa_error": qa_error,
                 "receipt": receipt or None,
                 "staged": staged or None,
+                "cover_ab": cover_ab or None,
                 "reel_url": f"/api/outputs/{proj}/media/final_reel.mp4" if has_reel else None,
                 "cover_url": f"/api/outputs/{proj}/media/cover.jpg" if has_cover else None,
+                "cover_a_url": f"/api/outputs/{proj}/media/cover_a.jpg" if cover_a_path.is_file() else (f"/api/outputs/{proj}/media/cover.jpg" if has_cover else None),
+                "cover_b_url": f"/api/outputs/{proj}/media/cover_b.jpg" if has_cover_b else None,
                 "updated_at_ts": max(mtimes),
             }
         )
 
     items.sort(key=lambda x: float(x["updated_at_ts"]), reverse=True)
     return items
+
+
+def select_cover_variant(project: str, variant: str) -> dict[str, Any]:
+    """Promote Variant A or B as `output/<project>/cover.jpg` atomically."""
+    safe_proj = paths.sanitize_project_name(project)
+    v = str(variant or "").strip().upper()
+    if v not in {"A", "B"}:
+        raise ValueError(f"Unsupported cover variant {variant!r}; expected 'A' or 'B'")
+
+    out_base = paths.OUTPUT_DIR.resolve()
+    ws_base = paths.WORKSPACE_DIR.resolve()
+    out_dir = (paths.OUTPUT_DIR / safe_proj).resolve()
+    ws_dir = (paths.WORKSPACE_DIR / safe_proj).resolve()
+    if not out_dir.is_relative_to(out_base) or not ws_dir.is_relative_to(ws_base):
+        raise ValueError(f"Project path escapes studio root: {project!r}")
+    if not out_dir.is_dir():
+        raise FileNotFoundError(f"Output directory not found: output/{safe_proj}")
+
+    candidates = (
+        [out_dir / "cover_a.jpg", ws_dir / "cover_a.jpg"]
+        if v == "A"
+        else [out_dir / "cover_b.jpg", ws_dir / "cover_b.jpg"]
+    )
+    src = next((p for p in candidates if p.is_file()), None)
+    if src is None:
+        raise FileNotFoundError(f"Cover variant {v} not found for output/{safe_proj}")
+
+    cover_dst = out_dir / "cover.jpg"
+    with tempfile.NamedTemporaryFile(dir=str(out_dir), prefix=".cover_", suffix=".jpg", delete=False) as tf:
+        tmp_path = Path(tf.name)
+    try:
+        shutil.copy2(src, tmp_path)
+        os.replace(tmp_path, cover_dst)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+    ab_path = out_dir / "cover_ab.json"
+    ab_data = _safe_read_json(ab_path)
+    if not ab_data:
+        ab_data = {"project": safe_proj, "variants": {}}
+    ab_data["project"] = safe_proj
+    ab_data["active_variant"] = v
+    ab_data["updated_at"] = now_iso()
+    write_json(ab_path, ab_data)
+    return {
+        "ok": True,
+        "project": safe_proj,
+        "active_variant": v,
+        "cover_ab": ab_data,
+    }
 
 
 def get_analytics_summary() -> dict[str, Any]:

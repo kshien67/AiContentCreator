@@ -10,6 +10,15 @@ import RefreshIcon from '@mui/icons-material/Refresh'
 
 import { studioSfx } from '../services/StudioSfx'
 
+export interface CoverVariantMeta {
+  filename?: string
+  headline?: string
+  pill?: string
+  source_frame?: string
+  laplacian_var?: number
+  appetite_warmth?: number
+}
+
 export interface OutputProjectItem {
   project: string
   status: string
@@ -24,6 +33,7 @@ export interface OutputProjectItem {
   reel_size_mb: number
   has_reel: boolean
   has_cover: boolean
+  has_cover_b?: boolean
   has_caption: boolean
   caption: string
   caption_len: number
@@ -31,8 +41,15 @@ export interface OutputProjectItem {
   qa_error: string
   receipt: Record<string, any> | null
   staged: Record<string, any> | null
+  cover_ab?: {
+    active_variant: 'A' | 'B'
+    updated_at?: string
+    variants?: Partial<Record<'A' | 'B', CoverVariantMeta>>
+  } | null
   reel_url: string | null
   cover_url: string | null
+  cover_a_url?: string | null
+  cover_b_url?: string | null
 }
 
 function statusChipProps(status: string): {
@@ -67,6 +84,9 @@ export default function ReelReviewPanel({
   const [showGridSafe, setShowGridSafe] = useState(true)
   const [busyAction, setBusyAction] = useState<'dry' | 'live' | null>(null)
   const [copied, setCopied] = useState(false)
+  const [previewVariant, setPreviewVariant] = useState<'A' | 'B'>('A')
+  const [swappingVariant, setSwappingVariant] = useState(false)
+  const [coverBust, setCoverBust] = useState<number>(() => Date.now())
 
   const loadOutputs = useCallback(async () => {
     try {
@@ -88,6 +108,35 @@ export default function ReelReviewPanel({
   }, [loadOutputs])
 
   const selected = outputs.find((o) => o.project === selectedName) || outputs[0] || null
+  const activeVariant: 'A' | 'B' = selected?.cover_ab?.active_variant === 'B' ? 'B' : 'A'
+
+  useEffect(() => {
+    setPreviewVariant(selected?.cover_ab?.active_variant === 'B' ? 'B' : 'A')
+  }, [selected?.project, selected?.cover_ab?.active_variant])
+
+  const handleSelectCoverVariant = async (variant: 'A' | 'B') => {
+    if (!selected || swappingVariant) return
+    setSwappingVariant(true)
+    studioSfx.play('tap')
+    try {
+      const res = await fetch(`/api/outputs/${encodeURIComponent(selected.project)}/cover-variant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ variant }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Could not switch cover variant')
+      studioSfx.play('saved')
+      setPreviewVariant(variant)
+      setCoverBust(Date.now())
+      onNotice(`${selected.project}: active cover set to Variant ${variant}.`)
+      await loadOutputs()
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setSwappingVariant(false)
+    }
+  }
 
   const handleCopyCaption = async () => {
     if (!selected?.caption) return
@@ -309,7 +358,7 @@ export default function ReelReviewPanel({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--studio-ink-muted)' }}>
                     cover.jpg
                   </span>
@@ -323,56 +372,113 @@ export default function ReelReviewPanel({
                     onClick={() => setShowGridSafe((v) => !v)}
                   />
                 </div>
-                {selected.cover_url ? (
-                  <div
-                    style={{
-                      position: 'relative',
-                      width: 196,
-                      aspectRatio: '9 / 16',
-                      borderRadius: 12,
-                      overflow: 'hidden',
-                      border: '1px solid var(--studio-border-strong)',
-                      background: '#0e0b09',
-                    }}
-                  >
-                    <img
-                      src={selected.cover_url}
-                      alt={`${selected.dish_title} cover`}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
-                    {showGridSafe && (
-                      <div
-                        title="Instagram Profile 1080x1080 Center Safe Square"
-                        style={{
-                          position: 'absolute',
-                          left: 0,
-                          right: 0,
-                          top: '21.875%',
-                          height: '56.25%',
-                          borderTop: '2px dashed rgba(245, 186, 104, 0.92)',
-                          borderBottom: '2px dashed rgba(245, 186, 104, 0.92)',
-                          background: 'rgba(245, 186, 104, 0.06)',
-                          pointerEvents: 'none',
-                        }}
-                      />
-                    )}
+                {selected.has_cover_b && (
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {(['A', 'B'] as const).map((v) => {
+                      const isPreview = previewVariant === v
+                      const isActive = activeVariant === v
+                      return (
+                        <Chip
+                          key={v}
+                          size="small"
+                          clickable
+                          label={isActive ? `Variant ${v} · Active` : `Variant ${v}`}
+                          color={isPreview ? 'primary' : 'default'}
+                          variant={isPreview ? 'filled' : 'outlined'}
+                          onClick={() => {
+                            studioSfx.play('tap')
+                            setPreviewVariant(v)
+                          }}
+                        />
+                      )
+                    })}
                   </div>
-                ) : (
-                  <div
-                    style={{
-                      width: 196,
-                      aspectRatio: '9 / 16',
-                      borderRadius: 12,
-                      background: 'var(--studio-surface-raised)',
-                      border: '1px dashed var(--studio-border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 12,
-                      color: 'var(--studio-ink-muted)',
-                    }}
-                  >
-                    No cover.jpg
+                )}
+                {(() => {
+                  const previewUrl =
+                    selected.has_cover_b
+                      ? previewVariant === 'B'
+                        ? selected.cover_b_url
+                        : selected.cover_a_url || selected.cover_url
+                      : selected.cover_url
+                  const finalSrc = previewUrl ? `${previewUrl}?v=${coverBust}` : null
+                  if (!finalSrc) {
+                    return (
+                      <div
+                        style={{
+                          width: 196,
+                          aspectRatio: '9 / 16',
+                          borderRadius: 12,
+                          background: 'var(--studio-surface-raised)',
+                          border: '1px dashed var(--studio-border)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 12,
+                          color: 'var(--studio-ink-muted)',
+                        }}
+                      >
+                        No cover.jpg
+                      </div>
+                    )
+                  }
+                  return (
+                    <div
+                      style={{
+                        position: 'relative',
+                        width: 196,
+                        aspectRatio: '9 / 16',
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        border: '1px solid var(--studio-border-strong)',
+                        background: '#0e0b09',
+                      }}
+                    >
+                      <img
+                        src={finalSrc}
+                        alt={`${selected.dish_title} cover variant ${previewVariant}`}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                      {showGridSafe && (
+                        <div
+                          title="Instagram Profile 1080x1080 Center Safe Square"
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            top: '21.875%',
+                            height: '56.25%',
+                            borderTop: '2px dashed rgba(245, 186, 68, 0.92)',
+                            borderBottom: '2px dashed rgba(245, 186, 68, 0.92)',
+                            background: 'rgba(245, 186, 68, 0.06)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                    </div>
+                  )
+                })()}
+                {selected.has_cover_b && (
+                  <div style={{ width: 196, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
+                    {selected.cover_ab?.variants?.[previewVariant] && (
+                      <div style={{ fontSize: 11, color: 'var(--studio-ink-muted)', textAlign: 'center', lineHeight: 1.35 }}>
+                        <strong>{selected.cover_ab.variants[previewVariant]?.headline}</strong>
+                        {selected.cover_ab.variants[previewVariant]?.laplacian_var != null && (
+                          <span> · Sharpness {Math.round(Number(selected.cover_ab.variants[previewVariant]?.laplacian_var))}</span>
+                        )}
+                      </div>
+                    )}
+                    {previewVariant !== activeVariant && (
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="secondary"
+                        disabled={swappingVariant}
+                        onClick={() => handleSelectCoverVariant(previewVariant)}
+                      >
+                        {swappingVariant ? 'Switching...' : `Set Variant ${previewVariant} as Active Cover`}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

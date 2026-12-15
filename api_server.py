@@ -83,6 +83,10 @@ class ApprovePublishIn(BaseModel):
     immediate: bool = True
 
 
+class CoverVariantIn(BaseModel):
+    variant: Literal["A", "B"]
+
+
 class DailySyncIn(BaseModel):
     dry_run: bool = True
 
@@ -392,6 +396,16 @@ async def approve_output_publish(project: str, body: Optional[ApprovePublishIn] 
         "result": result,
         "state": state_manager.get_state(),
     }
+
+
+@app.post("/api/outputs/{project}/cover-variant")
+def choose_output_cover_variant(project: str, body: CoverVariantIn) -> dict:
+    try:
+        return studio_review.select_cover_variant(project, body.variant)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.get("/api/analytics")

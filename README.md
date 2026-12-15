@@ -10,8 +10,8 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 |---|---|---|---|
 | **Elena** | Head of Research & Strategy | Research Library | Scrapes reference creator watchlist (`yt-dlp`), turns cooking ideas into hook blueprints, runs daily Playbook Learning Loop |
 | **Marcus** | Creative Director | Screening Room | Reviews raw footage via Gemini Multimodal, enforces 0.5s sensory payoff hook rule, outputs `edl.json` |
-| **Devon** | Senior Video Editor | Editing Bay | Renders `edl.json` via FFmpeg + `faster-whisper`, micro-zooms tripod clips, ducks BGM, burns grid-safe `.ass` captions |
-| **Chloe** | Art Director | Design Studio | Filters motion blur via OpenCV Laplacian variance, selects peak appetite frame, exports `1080x1080`-safe `cover.jpg` |
+| **Devon** | Senior Video Editor | Editing Bay | Renders `edl.json` via FFmpeg + `faster-whisper`, micro-zooms tripod clips, ducks BGM, burns word-by-word karaoke or classic `.ass` captions, supports optional offline TTS voiceover (`tts_bgm`) |
+| **Chloe** | Art Director | Design Studio | Filters motion blur via OpenCV Laplacian variance, selects peak appetite frame, exports `1080x1080`-safe **A/B cover variants** (`cover_a.jpg` / `cover_b.jpg` -> `cover.jpg`) |
 | **Maya** | Social Media & Ops Manager | Growth & Ops Desk | Writes SEO captions, runs Pre-Flight QA Gate, auto-publishes via Cloudflare R2 + Meta Graph API, syncs IG Insights |
 
 ---
@@ -56,7 +56,9 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 ├── scripts/
 │   ├── create_sample_project.py  # Generates synthetic 3-clip project in inbox/sample_honey_garlic_chicken/
 │   ├── generate_skyoffice_map.py # Generates the custom 58x34 5-department + East Wing Tiled map.json
+│   ├── setup_wizard.py           # Phase 6C guided config/settings.yaml setup wizard & --check System Doctor
 │   ├── start_office.ps1          # One-command launcher for FastAPI + Virtual Office
+│   ├── start_studio.ps1          # Phase 6C turnkey launcher (Virtual Office + Inbox Watcher + Telegram Bot)
 │   └── install_sidecar.ps1       # Installs .antigravity/sidecar.json into global Antigravity config
 ├── api_server.py                 # FastAPI WebSocket (/ws/state), Intake, Pipeline Trigger & Huddle/Skills REST API
 ├── orchestrator.py               # Master Orchestrator (inbox watcher, full pipeline runner & --daily-sync)
@@ -67,19 +69,31 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 
 ## Quick Start
 
-### 1. Python Environment
+### 1. Python Environment & Setup Wizard
 
 ```powershell
 uv venv --python 3.12 .venv
 uv pip install -r requirements.txt --python .venv\Scripts\python.exe
-Copy-Item config\settings.yaml.example config\settings.yaml
+
+# Guided setup wizard (writes config/settings.yaml atomically & checks dependencies)
+.venv\Scripts\python.exe scripts\setup_wizard.py
+
+# Or check studio readiness anytime without modifying files
+.venv\Scripts\python.exe scripts\setup_wizard.py --check
 ```
 
- Fill in your keys in `config/settings.yaml` (git-ignored) or export `SIMMER__<SECTION>__<KEY>` environment variables.
+ Or copy `config/settings.yaml.example` to `config/settings.yaml` (git-ignored) / export `SIMMER__<SECTION>__<KEY>` environment variables.
 
-### 2. Launch the Virtual Office
+### 2. Launch Full Turnkey Studio (Recommended) or Virtual Office Only
 
-Production single-port mode (`http://127.0.0.1:8765`):
+All-in-one supervised launcher (**Virtual Office API + Inbox Watcher + Two-Way Telegram Bot** if configured, with rotating logs in `logs/` and auto-restart backoff):
+
+```powershell
+.\scripts\start_studio.ps1
+# Useful flags: -Rebuild -DryRun -NoWhisper -NoTelegram -NoWatcher -OpenBrowser
+```
+
+Virtual Office only (`http://127.0.0.1:8765`), or hot-reload dev mode (FastAPI `:8765` + Vite `:5173`):
 
 ```powershell
 .\scripts\start_office.ps1
@@ -288,3 +302,5 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 - [x] **Phase 5** — SkyOffice Phaser 3 Virtual Office with Warm Lighting, Shadows & Autonomous Agent Discussions (`api_server.py` + `office-ui/`)
 - [x] **Phase 4** — Maya (`agents/publisher.py`: Pre-Flight QA Gate, R2/Supabase Temp Storage, IG Graph API Auto-Publisher & Insights Sync) + `orchestrator.py` & Live Virtual Office Pipeline Trigger
 - [x] **Phase 6A** — Studio Control Center & Review Hub (`core/studio_review.py`, `/api/outputs`, `/api/analytics`, `/api/system/doctor`, `/api/daily-sync`, plus in-browser 9:16 Reel player, 1080×1080 cover grid check, Hook Weights chart & System Health Doctor in `office-ui/`)
+- [x] **Phase 6B** — Production Floor Pro v2 (`agents/editor.py` word-by-word karaoke `.ass` captions & optional offline `tts_bgm` SAPI5 voiceover; `agents/thumbnailer.py` Chloe A/B Cover Variants `cover_a.jpg` / `cover_b.jpg` + `/api/outputs/{project}/cover-variant` one-click Review Hub switcher)
+- [x] **Phase 6C** — Turnkey Operations Suite (`scripts/setup_wizard.py` guided configurator + `--check` System Doctor CLI, and `scripts/start_studio.ps1` unified supervisor launching Virtual Office + Inbox Watcher + Telegram Bot)

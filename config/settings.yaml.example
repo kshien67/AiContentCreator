@@ -64,6 +64,8 @@ editor:
   bgm_duck_db: -20                  # -18 to -22
   crf: 20
   preset: "medium"
+  caption_style: "karaoke"          # karaoke | classic
+  tts_voice: ""                     # optional Windows SAPI5 / edge-tts voice name
 
 office:
   api_host: "127.0.0.1"

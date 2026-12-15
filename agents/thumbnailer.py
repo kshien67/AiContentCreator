@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 import sys
 import textwrap
 import time
@@ -192,6 +193,40 @@ def normalize_headline(text: str, edl: EdlDocument) -> str:
     return " ".join(fallback_words[:5])
 
 
+def _build_variant_b_headline(edl: EdlDocument, primary_headline: str) -> str:
+    """Create a curiosity/value A/B cover headline distinct from Variant A (3–5 words)."""
+    cost = str(edl.caption_brief.estimated_cost or "").strip()
+    mins = int(edl.caption_brief.cook_time_min or 15)
+    candidates = [
+        f"{cost} BETTER THAN TAKEOUT" if cost else f"READY IN {mins} MIN",
+        f"READY IN {mins} MIN" if mins > 0 else "TRY THIS DINNER TONIGHT",
+        f"SKIP TAKEOUT MAKE {edl.caption_brief.dish_title}",
+        "CRAVING THIS EVERY WEEK",
+    ]
+    primary_norm = " ".join(primary_headline.lower().split())
+    for raw in candidates:
+        cand = normalize_headline(raw, edl)
+        if " ".join(cand.lower().split()) != primary_norm:
+            return cand
+    return normalize_headline("MAKE THIS DISH TONIGHT", edl)
+
+
+def _pick_variant_b_frame(sharp_top: list[dict[str, Any]], chosen_a: dict[str, Any]) -> dict[str, Any]:
+    """Select the #2 strongest appetite frame distinct from Variant A."""
+    a_name = str(chosen_a.get("filename", ""))
+    a_src = str(chosen_a.get("source_video", ""))
+    a_ts = float(chosen_a.get("timestamp_sec", 0.0))
+    for cand in sharp_top:
+        if cand.get("filename") == a_name:
+            continue
+        if str(cand.get("source_video", "")) != a_src or abs(float(cand.get("timestamp_sec", 0.0)) - a_ts) >= 0.25:
+            return cand
+    for cand in sharp_top:
+        if cand.get("filename") != a_name:
+            return cand
+    return chosen_a
+
+
 # ------------------------------------------------------------------ 1080x1920 Safe-Square Render
 def render_cover_image(
     frame_path: Path,
@@ -199,6 +234,8 @@ def render_cover_image(
     *,
     cost_time_pill: str = "",
     out_path: Path,
+    pill_bg: tuple[int, int, int, int] = (229, 155, 62, 242),
+    pill_fg: tuple[int, int, int, int] = (21, 18, 16, 255),
 ) -> Path:
     """Render a 1080x1920 cover with subtle dark gradient & 3–5 word bold headline inside center 1080x1080 square."""
     with Image.open(frame_path) as src:
@@ -261,13 +298,13 @@ def render_cover_image(
         draw.rounded_rectangle(
             [px0, py0, px0 + pw, py0 + ph],
             radius=ph // 2,
-            fill=(229, 155, 62, 242),
+            fill=pill_bg,
         )
         draw.text(
             (COVER_W // 2, py0 + ph // 2),
             cost_time_pill,
             font=pill_font,
-            fill=(21, 18, 16, 255),
+            fill=pill_fg,
             anchor="mm",
         )
 
@@ -369,6 +406,8 @@ Return STRICT JSON:
 {{
   "selected_index": 0,
   "cover_headline": "3 to 5 punchy words",
+  "variant_b_index": 1,
+  "variant_b_headline": "3 to 5 distinct curiosity words for A/B test",
   "reason": "1 sentence explaining visual appetite appeal"
 }}"""
         llm_res, provider = llm_client.generate_json(
@@ -379,23 +418,84 @@ Return STRICT JSON:
             dry_run=dry_run,
         )
         reason = "Highest combined OpenCV Laplacian sharpness and warm culinary appetite score."
+        chosen_b = _pick_variant_b_frame(sharp_top, chosen)
+        raw_headline_b: Optional[str] = None
         if llm_res:
             idx = llm_res.get("selected_index")
             if isinstance(idx, int) and 0 <= idx < len(sharp_top):
                 chosen = sharp_top[idx]
+                chosen_b = _pick_variant_b_frame(sharp_top, chosen)
+            idx_b = llm_res.get("variant_b_index")
+            if isinstance(idx_b, int) and 0 <= idx_b < len(sharp_top) and idx_b != idx:
+                chosen_b = sharp_top[idx_b]
             if llm_res.get("cover_headline"):
                 raw_headline = str(llm_res["cover_headline"])
+            if llm_res.get("variant_b_headline"):
+                raw_headline_b = str(llm_res["variant_b_headline"])
             if llm_res.get("reason"):
                 reason = str(llm_res["reason"])
 
         headline = normalize_headline(raw_headline, edl)
+        headline_b = (
+            normalize_headline(raw_headline_b, edl)
+            if raw_headline_b
+            else _build_variant_b_headline(edl, headline)
+        )
+        if " ".join(headline_b.lower().split()) == " ".join(headline.lower().split()):
+            headline_b = _build_variant_b_headline(edl, headline)
+
         pill = f"{edl.caption_brief.estimated_cost} · {edl.caption_brief.cook_time_min} MIN"
+        pill_b = f"{edl.caption_brief.cook_time_min} MIN · HOME RECIPE"
+
+        cover_a_ws = ws_dir / "cover_a.jpg"
+        cover_b_ws = ws_dir / "cover_b.jpg"
+        cover_a_out = out_dir / "cover_a.jpg"
+        cover_b_out = out_dir / "cover_b.jpg"
+
         render_cover_image(
             chosen["path"],
             headline,
             cost_time_pill=pill,
-            out_path=cover_jpg,
+            out_path=cover_a_ws,
         )
+        shutil.copy2(cover_a_ws, cover_a_out)
+        shutil.copy2(cover_a_ws, cover_jpg)
+
+        render_cover_image(
+            chosen_b["path"],
+            headline_b,
+            cost_time_pill=pill_b,
+            out_path=cover_b_ws,
+            pill_bg=(111, 184, 138, 242),
+            pill_fg=(18, 20, 17, 255),
+        )
+        shutil.copy2(cover_b_ws, cover_b_out)
+
+        cover_ab_path = out_dir / "cover_ab.json"
+        cover_ab_data = {
+            "project": project,
+            "active_variant": "A",
+            "updated_at": now_iso(),
+            "variants": {
+                "A": {
+                    "filename": "cover_a.jpg",
+                    "headline": headline,
+                    "pill": pill,
+                    "source_frame": chosen["filename"],
+                    "laplacian_var": chosen["laplacian_var"],
+                    "appetite_warmth": chosen["appetite_warmth"],
+                },
+                "B": {
+                    "filename": "cover_b.jpg",
+                    "headline": headline_b,
+                    "pill": pill_b,
+                    "source_frame": chosen_b["filename"],
+                    "laplacian_var": chosen_b["laplacian_var"],
+                    "appetite_warmth": chosen_b["appetite_warmth"],
+                },
+            },
+        }
+        write_json(cover_ab_path, cover_ab_data)
 
         receipt = {
             "project": project,
@@ -404,6 +504,8 @@ Return STRICT JSON:
             "appetite_warmth": chosen["appetite_warmth"],
             "headline": headline,
             "pill": pill,
+            "variant_b_frame": chosen_b["filename"],
+            "variant_b_headline": headline_b,
             "safe_square": {"x": [0, 1080], "y": [SAFE_TOP, SAFE_BOTTOM]},
             "llm_provider": provider,
             "reason": reason,
@@ -414,28 +516,33 @@ Return STRICT JSON:
         write_json(ws_dir / "cover_selection.json", receipt)
 
         rel_cover = f"output/{project}/cover.jpg"
-        summary = f"Exported cover.jpg ('{headline}', Laplacian {chosen['laplacian_var']:.0f})"
+        rel_cover_b = f"output/{project}/cover_b.jpg"
+        summary = f"Exported A/B covers ('{headline}' vs '{headline_b}', Laplacian {chosen['laplacian_var']:.0f})"
         state_manager.set_agent_status(
             "chloe",
             AgentStatus.DONE,
             summary,
             100,
             project=project,
-            output_files=[rel_cover],
+            output_files=[rel_cover, rel_cover_b],
         )
         if return_to_idle:
             state_manager.set_agent_status(
                 "chloe",
                 AgentStatus.IDLE,
-                f"Last cover: {project}",
+                f"Last A/B cover: {project}",
                 project=project,
-                output_files=[rel_cover],
+                output_files=[rel_cover, rel_cover_b],
             )
 
         return {
             "ok": True,
             "project": project,
             "cover_path": str(cover_jpg),
+            "cover_a_path": str(cover_a_out),
+            "cover_b_path": str(cover_b_out),
+            "cover_ab_path": str(cover_ab_path),
+            "cover_ab": cover_ab_data,
             "receipt": receipt,
             "elapsed_sec": round(time.monotonic() - started, 2),
         }

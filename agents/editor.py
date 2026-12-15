@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import subprocess
 import sys
 import textwrap
@@ -66,7 +67,64 @@ def _escape_ass_text(text: str, wrap_width: int = 28) -> str:
     return r"\N".join(lines[:3])
 
 
-def _transcribe_whisper_segments(audio_source: Path) -> list[tuple[float, float, str]]:
+def _escape_ass_word(word: str) -> str:
+    return str(word or "").replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+
+def _format_karaoke_line(
+    text: str,
+    start_sec: float,
+    end_sec: float,
+    words: Optional[list[dict[str, Any]]] = None,
+    *,
+    wrap_width: int = 28,
+) -> str:
+    """Format an ASS line with word-by-word `{\\kf<cs>}` karaoke fill timings."""
+    valid_words: list[tuple[str, int]] = []
+    if words:
+        for w in words:
+            w_txt = str(w.get("word", "") or "").strip()
+            if not w_txt:
+                continue
+            w_start = float(w.get("start", start_sec))
+            w_end = float(w.get("end", w_start + 0.15))
+            cs = max(8, int(round((w_end - w_start) * 100)))
+            valid_words.append((w_txt, cs))
+
+    if not valid_words:
+        tokens = [t for t in " ".join(str(text or "").strip().split()).split(" ") if t]
+        if not tokens:
+            return ""
+        total_cs = max(20, int(round((float(end_sec) - float(start_sec)) * 100)))
+        weights = [max(1, len(tok)) for tok in tokens]
+        total_weight = sum(weights)
+        allocated: list[int] = []
+        for idx, wt in enumerate(weights):
+            if idx == len(tokens) - 1:
+                rem = total_cs - sum(allocated)
+                allocated.append(max(8, rem))
+            else:
+                allocated.append(max(8, int(round(total_cs * (wt / max(1, total_weight))))))
+        valid_words = list(zip(tokens, allocated))
+
+    lines_out: list[str] = []
+    cur_line: list[str] = []
+    cur_len = 0
+    for word_txt, cs in valid_words:
+        add_len = len(word_txt) + (1 if cur_line else 0)
+        if cur_line and cur_len + add_len > wrap_width and len(lines_out) < 2:
+            lines_out.append(" ".join(cur_line))
+            cur_line = [rf"{{\kf{cs}}}{_escape_ass_word(word_txt)}"]
+            cur_len = len(word_txt)
+        else:
+            cur_line.append(rf"{{\kf{cs}}}{_escape_ass_word(word_txt)}")
+            cur_len += add_len
+    if cur_line:
+        lines_out.append(" ".join(cur_line))
+    return r"\N".join(lines_out[:3])
+
+
+def _transcribe_whisper_segments(audio_source: Path) -> list[dict[str, Any]]:
     """Run faster-whisper when spoken voiceover exists; return [] cleanly on pure ASMR or offline."""
     try:
         from faster_whisper import WhisperModel
@@ -81,13 +139,33 @@ def _transcribe_whisper_segments(audio_source: Path) -> list[tuple[float, float,
 
     try:
         model = WhisperModel(model_size, device=device, compute_type=compute_type)
-        segments, _info = model.transcribe(str(audio_source), vad_filter=True, word_timestamps=False)
-        out: list[tuple[float, float, str]] = []
+        try:
+            segments, _info = model.transcribe(str(audio_source), vad_filter=True, word_timestamps=True)
+        except TypeError:
+            segments, _info = model.transcribe(str(audio_source), vad_filter=True, word_timestamps=False)
+        out: list[dict[str, Any]] = []
         for seg in segments:
             txt = str(getattr(seg, "text", "") or "").strip()
             if len(txt) < 2:
                 continue
-            out.append((float(seg.start), float(seg.end), txt))
+            words_raw = getattr(seg, "words", None) or []
+            words = [
+                {
+                    "start": float(getattr(w, "start", seg.start)),
+                    "end": float(getattr(w, "end", seg.end)),
+                    "word": str(getattr(w, "word", "") or "").strip(),
+                }
+                for w in words_raw
+                if str(getattr(w, "word", "") or "").strip()
+            ]
+            out.append(
+                {
+                    "start": float(seg.start),
+                    "end": float(seg.end),
+                    "text": txt,
+                    "words": words,
+                }
+            )
         return out
     except Exception as exc:
         log.info("faster-whisper skipped/fallback (%s): %s", model_size, exc)
@@ -98,11 +176,28 @@ def build_ass_subtitles(
     edl: EdlDocument,
     out_path: Path,
     *,
-    whisper_segments: Optional[list[tuple[float, float, str]]] = None,
+    whisper_segments: Optional[list[Any]] = None,
+    caption_style: Optional[str] = None,
 ) -> dict[str, Any]:
     """Write Instagram-safe `.ass` captions (1080x1920, MarginV=520 safely clear of bottom 22% UI)."""
+    style_mode = (caption_style or str(settings.get("editor.caption_style", "karaoke") or "karaoke")).strip().lower()
+    if style_mode not in {"karaoke", "classic"}:
+        style_mode = "karaoke"
+
     # Bottom 22% of 1920px = 422.4px -> MarginV=520 places baseline at y=1400px (clear of bottom UI & top 15%)
-    header = """[Script Info]
+    if style_mode == "karaoke":
+        # ASS colors are &HAABBGGRR: golden amber #F5BA68 -> &H0068BAF5; warm cream #F7F1E5 -> &H00E5F1F7
+        styles_block = (
+            "Style: Hook,Arial,54,&H0068BAF5,&H00FFFFFF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
+            "Style: Beat,Arial,48,&H0068BAF5,&H00E5F1F7,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
+        )
+    else:
+        styles_block = (
+            "Style: Hook,Arial,54,&H00FFFFFF,&H0000A5FF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
+            "Style: Beat,Arial,48,&H00F7F1E5,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
+        )
+
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -111,8 +206,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Hook,Arial,54,&H00FFFFFF,&H0000A5FF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1
-Style: Beat,Arial,48,&H00F7F1E5,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1
+{styles_block}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -120,13 +214,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     dialogues: list[str] = []
     mode = "whisper" if whisper_segments else "edl_hybrid"
 
+    def _render_text(txt: str, s: float, e: float, is_hook: bool, words: Optional[list[dict[str, Any]]] = None) -> str:
+        if style_mode == "karaoke":
+            k_line = _format_karaoke_line(txt, s, e, words=words)
+            if is_hook and k_line:
+                return r"{\fscx92\fscy92\t(0,180,\fscx100\fscy100)}" + k_line
+            return k_line
+        return _escape_ass_text(txt)
+
     if whisper_segments:
-        for start, end, txt in whisper_segments:
-            if end <= start + 0.15:
+        for seg in whisper_segments:
+            if isinstance(seg, dict):
+                start = float(seg.get("start", 0.0))
+                end = float(seg.get("end", 0.0))
+                txt = str(seg.get("text", "") or "").strip()
+                words = seg.get("words") if isinstance(seg.get("words"), list) else None
+            else:
+                start, end, raw_t = seg
+                start, end = float(start), float(end)
+                txt = str(raw_t or "").strip()
+                words = None
+            if not txt or end <= start + 0.15:
                 continue
             style = "Hook" if start < 2.6 else "Beat"
+            body = _render_text(txt, start, end, style == "Hook", words=words)
             dialogues.append(
-                f"Dialogue: 0,{_ass_timestamp(start)},{_ass_timestamp(end)},{style},,0,0,0,,{_escape_ass_text(txt)}"
+                f"Dialogue: 0,{_ass_timestamp(start)},{_ass_timestamp(end)},{style},,0,0,0,,{body}"
             )
     else:
         cursor = 0.0
@@ -137,8 +250,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 style = "Hook" if idx == 0 else "Beat"
                 c_start = cursor + (0.05 if idx == 0 else 0.08)
                 c_end = max(c_start + 0.4, cursor + dur - 0.08)
+                body = _render_text(txt, c_start, c_end, idx == 0)
                 dialogues.append(
-                    f"Dialogue: 0,{_ass_timestamp(c_start)},{_ass_timestamp(c_end)},{style},,0,0,0,,{_escape_ass_text(txt)}"
+                    f"Dialogue: 0,{_ass_timestamp(c_start)},{_ass_timestamp(c_end)},{style},,0,0,0,,{body}"
                 )
             cursor += dur
 
@@ -148,10 +262,82 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return {
         "path": str(out_path),
         "mode": mode,
+        "caption_style": style_mode,
         "cues_count": len(dialogues),
         "margin_v": 520,
         "safe_zone_verified": True,
     }
+
+
+# ------------------------------------------------------------------ Local TTS Voiceover (Optional)
+def build_voiceover_script(edl: EdlDocument) -> str:
+    """Assemble a concise voiceover script from Marcus's hook and beat overlays."""
+    parts: list[str] = []
+    seen: set[str] = set()
+    candidates = [edl.hook_text] + [c.overlay_text for c in edl.cuts if c.overlay_text]
+    for raw in candidates:
+        clean = " ".join(str(raw or "").strip().split())
+        if not clean:
+            continue
+        key = clean.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        parts.append(clean.rstrip(".!?"))
+    script = ". ".join(parts)
+    if script:
+        script += "."
+    return script[:420]
+
+
+def synthesize_voiceover(
+    edl: EdlDocument,
+    out_wav: Path,
+    *,
+    dry_run: bool = False,
+    voice: Optional[str] = None,
+) -> Optional[Path]:
+    """Generate `voiceover.wav` locally using built-in Windows SAPI5 (zero API keys needed)."""
+    script = build_voiceover_script(edl)
+    if not script:
+        return None
+    if dry_run:
+        return out_wav
+
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    voice_name = str(voice if voice is not None else (settings.get("editor.tts_voice", "") or "")).strip()
+
+    if sys.platform != "win32":
+        log.info("Local SAPI5 TTS is Windows-only; falling back to ASMR/BGM audio.")
+        return None
+
+    ps_script = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$s.Rate = 1; "
+        "if ($env:SIMMER_TTS_VOICE) { try { $s.SelectVoice($env:SIMMER_TTS_VOICE) } catch {} }; "
+        "$s.SetOutputToWaveFile($env:SIMMER_TTS_OUT); "
+        "$s.Speak($env:SIMMER_TTS_TEXT); "
+        "$s.Dispose()"
+    )
+    env = os.environ.copy()
+    env["SIMMER_TTS_TEXT"] = script
+    env["SIMMER_TTS_OUT"] = str(out_wav)
+    env["SIMMER_TTS_VOICE"] = voice_name
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        if proc.returncode == 0 and out_wav.is_file() and out_wav.stat().st_size > 1000:
+            return out_wav
+        log.warning("Windows SAPI5 TTS produced no audio (rc=%s): %s", proc.returncode, (proc.stderr or "").strip())
+    except Exception as exc:
+        log.warning("Local TTS synthesis failed, falling back cleanly: %s", exc)
+    return None
 
 
 # ------------------------------------------------------------------ FFmpeg Command Builders
@@ -267,6 +453,8 @@ def _build_master_command(
     captions_rel: Optional[str],
     bgm_path: Optional[Path],
     out_master: Path,
+    *,
+    voiceover_path: Optional[Path] = None,
 ) -> list[str]:
     crf = str(settings.get("editor.crf", 20))
     preset = str(settings.get("editor.preset", "medium") or "medium")
@@ -276,7 +464,26 @@ def _build_master_command(
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", assembled_rel]
     vf_args = ["-vf", f"ass={captions_rel}"] if captions_rel else []
 
-    if bgm_path is not None:
+    if voiceover_path is not None and bgm_path is not None:
+        cmd.extend(["-i", str(voiceover_path), "-stream_loop", "-1", "-i", str(bgm_path)])
+        af = (
+            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-14dB[asmr];"
+            f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0dB[vo];"
+            f"[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-22dB[bgm];"
+            f"[asmr][vo][bgm]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        cmd.extend(vf_args)
+        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
+    elif voiceover_path is not None:
+        cmd.extend(["-i", str(voiceover_path)])
+        af = (
+            "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-14dB[asmr];"
+            "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0dB[vo];"
+            "[asmr][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        cmd.extend(vf_args)
+        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
+    elif bgm_path is not None:
         cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
         af = (
             f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[asmr];"
@@ -331,6 +538,8 @@ def render_reel(
     *,
     dry_run: bool = False,
     use_whisper: bool = True,
+    audio_mode: Optional[str] = None,
+    caption_style: Optional[str] = None,
     return_to_idle: bool = True,
 ) -> dict[str, Any]:
     """Render `workspace/<project>/edl.json` into `output/<project>/final_reel.mp4`."""
@@ -343,6 +552,12 @@ def render_reel(
     cuts_dir = ws_dir / "cuts"
     cuts_dir.mkdir(parents=True, exist_ok=True)
     final_mp4 = out_dir / "final_reel.mp4"
+    resolved_audio_mode = (audio_mode or str(settings.get("studio.audio_mode", "asmr_bgm") or "asmr_bgm")).strip().lower()
+    resolved_caption_style = (
+        caption_style or str(settings.get("editor.caption_style", "karaoke") or "karaoke")
+    ).strip().lower()
+    if resolved_caption_style not in {"karaoke", "classic"}:
+        resolved_caption_style = "karaoke"
 
     try:
         state_manager.set_agent_status(
@@ -372,6 +587,10 @@ def render_reel(
 
         bgm_track = _find_bgm_track()
         ass_path = ws_dir / "captions.ass"
+        vo_wav = ws_dir / "voiceover.wav"
+        voiceover_track: Optional[Path] = (
+            synthesize_voiceover(edl, vo_wav, dry_run=True) if (dry_run and resolved_audio_mode == "tts_bgm") else None
+        )
         cut_files: list[Path] = []
         planned_commands: list[list[str]] = []
 
@@ -416,15 +635,21 @@ def render_reel(
             "captions.ass",
             bgm_track,
             final_mp4,
+            voiceover_path=voiceover_track,
         )
         planned_commands.append(master_cmd)
 
         if dry_run:
-            cap_info = build_ass_subtitles(edl, ass_path, whisper_segments=None)
+            cap_info = build_ass_subtitles(
+                edl,
+                ass_path,
+                whisper_segments=None,
+                caption_style=resolved_caption_style,
+            )
             state_manager.set_agent_status(
                 "devon",
                 AgentStatus.DONE,
-                f"Dry-run FFmpeg validation passed ({len(edl.cuts)} cuts)",
+                f"Dry-run FFmpeg validation passed ({len(edl.cuts)} cuts, {resolved_caption_style})",
                 100,
                 project=project,
                 output_files=[f"workspace/{project}/captions.ass"],
@@ -438,6 +663,9 @@ def render_reel(
                 "ffmpeg": ffmpeg_cmd_bin,
                 "cuts_count": len(edl.cuts),
                 "bgm_track": str(bgm_track) if bgm_track else None,
+                "audio_mode": resolved_audio_mode,
+                "caption_style": resolved_caption_style,
+                "voiceover_track": str(voiceover_track) if voiceover_track else None,
                 "captions": cap_info,
                 "commands_planned": len(planned_commands),
                 "elapsed_sec": round(time.monotonic() - started, 2),
@@ -465,15 +693,31 @@ def render_reel(
         )
         _run_ffmpeg(concat_cmd, cwd=ws_dir)
 
-        # Stage 2B: Hybrid captions (faster-whisper if speech exists, else EDL cues)
+        # Stage 2B: Hybrid captions + optional offline TTS voiceover (78%)
+        if resolved_audio_mode == "tts_bgm":
+            voiceover_track = synthesize_voiceover(edl, vo_wav, dry_run=False)
+            master_cmd = _build_master_command(
+                ffmpeg_cmd_bin,
+                "assembled.mp4",
+                "captions.ass",
+                bgm_track,
+                final_mp4,
+                voiceover_path=voiceover_track,
+            )
+
         whisper_segs = _transcribe_whisper_segments(assembled_mp4) if use_whisper else []
-        cap_info = build_ass_subtitles(edl, ass_path, whisper_segments=whisper_segs or None)
+        cap_info = build_ass_subtitles(
+            edl,
+            ass_path,
+            whisper_segments=whisper_segs or None,
+            caption_style=resolved_caption_style,
+        )
 
         # Stage 2C: Final burn + audio mix + +faststart master export (85% -> 100%)
         state_manager.set_agent_status(
             "devon",
             AgentStatus.WORKING,
-            "Burning IG-safe captions & mastering final_reel.mp4",
+            f"Burning {resolved_caption_style} captions & mastering final_reel.mp4",
             86,
             project=project,
         )
@@ -507,6 +751,9 @@ def render_reel(
             "final_reel_path": str(final_mp4),
             "probe": probe_out,
             "bgm_track": str(bgm_track) if bgm_track else None,
+            "audio_mode": resolved_audio_mode,
+            "caption_style": resolved_caption_style,
+            "voiceover_track": str(voiceover_track) if voiceover_track else None,
             "captions": cap_info,
             "elapsed_sec": round(time.monotonic() - started, 2),
         }
@@ -526,9 +773,17 @@ def _cli(argv: list[str]) -> int:
     ap.add_argument("project", help="Project name (expects workspace/<project>/edl.json)")
     ap.add_argument("--dry-run", action="store_true", help="Validate EDL, clips, captions & FFmpeg plan without rendering")
     ap.add_argument("--no-whisper", action="store_true", help="Skip faster-whisper and use Marcus's EDL cues directly")
+    ap.add_argument("--audio-mode", choices=["asmr_bgm", "voiceover_bgm", "tts_bgm"], default=None)
+    ap.add_argument("--caption-style", choices=["karaoke", "classic"], default=None)
     args = ap.parse_args(argv)
 
-    res = render_reel(args.project, dry_run=args.dry_run, use_whisper=not args.no_whisper)
+    res = render_reel(
+        args.project,
+        dry_run=args.dry_run,
+        use_whisper=not args.no_whisper,
+        audio_mode=args.audio_mode,
+        caption_style=args.caption_style,
+    )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     return 0
 

@@ -47,7 +47,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "research": {"max_videos_per_creator": 5, "ytdlp_cookies_file": "", "ytdlp_cookies_from_browser": ""},
     "editor": {"whisper_model": "small", "whisper_device": "auto", "bgm_duck_db": -20,
-               "crf": 20, "preset": "medium"},
+               "crf": 20, "preset": "medium", "caption_style": "karaoke", "tts_voice": ""},
     "office": {"api_host": "127.0.0.1", "api_port": 8765},
 }
 
