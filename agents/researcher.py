@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents import state_manager
-from core import intake, paths, settings, skill_loader
+from core import intake, llm_client, paths, settings, skill_loader
 from core.jsonstore import locked_json, now_iso, read_json
 from core.schemas import AgentStatus, HookLibraryDoc, HookTemplate, VisualHook
 
@@ -329,21 +329,8 @@ def _fallback_extract_template(creator: dict[str, Any], video: dict[str, Any]) -
 
 
 def _gemini_extract_template(creator: dict[str, Any], video: dict[str, Any]) -> Optional[dict[str, Any]]:
-    client = _gemini_client()
-    if client is None:
-        return None
-    try:
-        from google.genai import types
-        from PIL import Image
-    except Exception:
-        return None
-
-    skill_ctx = _elena_skill_context(max_chars_per_skill=650)
-    model_name = settings.get("gemini.vision_model", "gemini-2.5-flash")
     prompt = f"""You are Elena, Head of Research & Strategy at Simmer & Cut Studio (an autonomous cooking Instagram Reels agency).
 Analyze this reference creator cooking video (keyframes + caption metadata) and reverse-engineer a reusable hook & pacing template.
-
-{skill_ctx}
 
 Reference Creator: {creator['handle_or_url']} ({creator.get('platform')})
 Creator Focus Note: {creator.get('focus_note') or 'General viral cooking hook analysis'}
@@ -370,24 +357,17 @@ Return STRICT JSON matching this exact schema:
   "psychology_note": "1-sentence explanation of why this stops the scroll & drives saves"
 }}"""
 
-    contents: list[Any] = [prompt]
-    for kf in (video.get("keyframes") or [])[:8]:
-        try:
-            with Image.open(kf) as img:
-                contents.append(img.copy())
-        except Exception:
-            continue
-
+    keyframes = [Path(kf) for kf in (video.get("keyframes") or [])[:8]]
+    data, _provider = llm_client.generate_json(
+        prompt,
+        images=keyframes,
+        agent_id="elena",
+        temperature=0.4,
+        dry_run=False,
+    )
+    if not data:
+        return None
     try:
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.4,
-            ),
-        )
-        data = json.loads(_strip_json_fences(resp.text))
         vid_slug = re.sub(r"[^a-z0-9]+", "_", str(video["id"]).lower()).strip("_")[:14]
         cid_slug = re.sub(r"[^a-z0-9]+", "_", str(creator["id"]).lower()).strip("_")
         cat = data.get("category")
@@ -431,7 +411,7 @@ Return STRICT JSON matching this exact schema:
         )
         return tpl.model_dump()
     except Exception as exc:
-        log.warning("Gemini template extraction failed; falling back locally: %s", exc)
+        log.warning("LLM template validation failed; falling back locally: %s", exc)
         return None
 
 
@@ -547,9 +527,15 @@ def _fill_hook_formula(idea: dict[str, Any], template: dict[str, Any], series_do
     day_val = str(series_doc.get("current_day", 1))
     goal_val = str(series_doc.get("goal") or "her favorite dinner").strip()
 
-    # Strip leading RM8 / Day N / 10-minute noise to get a clean dish name
-    dish = re.sub(rf"^(?:day\s*\d+\s*[-:]?\s*)?(?:{re.escape(currency)}\s?\d+\s*)?", "", concept, flags=re.I)
-    dish = re.sub(r"\b\d+\s*-?\s*(?:min|mins|minute|minutes)\b", "", dish, flags=re.I)
+    # Strip leading RM8 / Day N / "in 10 minutes" noise to get a clean dish name without dangling prepositions
+    dish = re.sub(
+        rf"^(?:day\s*\d+\s*[-:]?\s*)?(?:{re.escape(currency)}\s?\d+(?:[.,]\d{{1,2}})?\s*)?",
+        "",
+        concept,
+        flags=re.I,
+    )
+    dish = re.sub(r"\b(?:in\s+)?\d+\s*-?\s*(?:min|mins|minute|minutes)\b", "", dish, flags=re.I)
+    dish = re.sub(r"\s+\b(?:in|for|at|on|under)$", "", dish.strip(), flags=re.I)
     dish = re.sub(r"\s{2,}", " ", dish).strip(" -:,.") or concept
 
     formula = str(template.get("text_hook_formula") or "{dish}")
@@ -619,20 +605,8 @@ def _build_gemini_blueprint(
     playbook_doc: dict[str, Any],
     series_doc: dict[str, Any],
 ) -> Optional[dict[str, Any]]:
-    client = _gemini_client()
-    if client is None:
-        return None
-    try:
-        from google.genai import types
-    except Exception:
-        return None
-
-    skill_ctx = _elena_skill_context(max_chars_per_skill=650)
-    model_name = settings.get("gemini.model", "gemini-2.5-flash")
     prompt = f"""You are Elena, Head of Research & Strategy at Simmer & Cut Studio.
 Transform this raw cooking idea into a ready-to-shoot Instagram Reels blueprint using the highest-weighted pacing template and your equipped marketing skills (Content Strategy, Marketing Psychology, Pricing Strategy, A/B Testing).
-
-{skill_ctx}
 
 Idea: {json.dumps(idea)}
 Selected Hook Template: {json.dumps(template)}
@@ -655,24 +629,23 @@ Return STRICT JSON matching:
   "save_trigger_cta": "Specific save-worthy CTA without AI fluff"
 }}"""
 
+    data, provider = llm_client.generate_json(
+        prompt,
+        agent_id="elena",
+        temperature=0.65,
+        dry_run=False,
+    )
+    if not data:
+        return None
     try:
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.65,
-            ),
-        )
-        data = json.loads(_strip_json_fences(resp.text))
         base = _build_local_blueprint(idea, template, playbook_doc, series_doc)
         for k in ("hook_text", "alt_hook_ab_test", "opening_payoff_shot", "shot_list", "value_anchor", "save_trigger_cta"):
             if data.get(k):
                 base[k] = data[k]
-        base["generated_by"] = "elena:gemini"
+        base["generated_by"] = f"elena:{provider}"
         return base
     except Exception as exc:
-        log.warning("Gemini blueprint generation failed for %s; using local fallback: %s", idea["id"], exc)
+        log.warning("LLM blueprint processing failed for %s; using local fallback: %s", idea["id"], exc)
         return None
 
 

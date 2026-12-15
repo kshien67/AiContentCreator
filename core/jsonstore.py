@@ -51,6 +51,17 @@ def read_json(path: Path, default: Any = None) -> Any:
     raise PermissionError(f"Could not read {path}")
 
 
+def atomic_replace(src: Path | str, dst: Path | str) -> None:
+    """Replace `dst` with `src` atomically, retrying transient Windows sharing locks."""
+    for attempt in range(20):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (attempt + 1))
+    raise PermissionError(f"Could not replace {dst}")
+
+
 def _atomic_write(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
@@ -60,13 +71,7 @@ def _atomic_write(path: Path, data: Any) -> None:
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        for attempt in range(20):
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                time.sleep(0.05 * (attempt + 1))
-        raise PermissionError(f"Could not replace {path}")
+        atomic_replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)

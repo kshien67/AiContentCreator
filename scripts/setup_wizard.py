@@ -11,6 +11,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -108,7 +109,18 @@ def validate_setting(dot_key: str, raw_value: str) -> Any:
             raise ValueError("editor.bgm_duck_db must be between -35 and -6")
         if key == "editor.crf" and not (10 <= num <= 35):
             raise ValueError("editor.crf must be between 10 and 35")
+        if key == "telegram.status_debounce_sec" and num < 0:
+            raise ValueError("telegram.status_debounce_sec must be >= 0")
+        if key in {"research.max_videos_per_creator", "llm.timeout_sec", "instagram.publish_poll_interval_sec"} and num < 1:
+            raise ValueError(f"{key} must be >= 1")
+        if key == "instagram.publish_poll_timeout_sec" and num < 10:
+            raise ValueError("instagram.publish_poll_timeout_sec must be >= 10")
         return num
+
+    if key in {"studio.daily_sync_time", "studio.publish_window.time"}:
+        if not re.match(r"^([01]\d|2[0-3]):([0-5]\d)$", val_str):
+            raise ValueError(f"{key} must use 24-hour HH:MM format, got {raw_value!r}")
+        return val_str
 
     if key == "telegram.chat_id":
         if val_str == "":
@@ -210,7 +222,7 @@ def print_doctor_report() -> int:
 
     rows = [
         ("Python Runtime", "OK", f"v{doc['python_version']}"),
-        ("FFmpeg", "OK" if ff["ok"] else "MISSING", str(ff.get("source") or "Install FFmpeg on PATH")),
+        ("FFmpeg", "OK" if ff["ok"] else "MISSING", str(ff.get("source")) if ff["ok"] else "Install FFmpeg on PATH"),
         ("faster-whisper", "OK" if fw["ok"] else "WARN", "Ready" if fw["ok"] else "Using EDL hybrid captions"),
         ("LLM Brain", "OK" if llm["ready"] else "WARN", f"provider={llm['provider']}, gemini_key={'set' if llm['gemini_key_set'] else 'unset'}"),
         ("Telegram Bot", "OK" if tg["configured"] else "WARN", "Configured" if tg["configured"] else "Set telegram.bot_token & telegram.chat_id"),

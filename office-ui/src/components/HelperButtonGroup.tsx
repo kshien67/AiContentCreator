@@ -282,6 +282,19 @@ export default function HelperButtonGroup() {
     return studioSfx.subscribe(setSfxEnabled)
   }, [])
 
+  useEffect(() => {
+    if (!showFunMenu && !showSimulator && !showControlGuide) return
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setShowFunMenu(false)
+        setShowSimulator(false)
+        setShowControlGuide(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showFunMenu, showSimulator, showControlGuide])
+
   const runScenario = (sc: 'idle' | 'production' | 'rendering' | 'celebrate' | 'alert') => {
     studioSfx.play('tap')
     const game = phaserGame.scene.keys.game as Game
@@ -374,7 +387,14 @@ export default function HelperButtonGroup() {
           <h3>Floor simulator</h3>
         </RoomName>
         <div style={{ fontSize: 12.5, color: 'var(--studio-ink-muted)', marginBottom: 10 }}>
-          Connection: <strong>{wsConnection}</strong> — 60 fps smooth
+          Connection:{' '}
+          <strong>
+            {wsConnection === 'live'
+              ? 'live sync'
+              : wsConnection === 'connecting'
+              ? 'connecting'
+              : 'offline preview'}
+          </strong>
           {lowPower ? ' — low-power active' : ''}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -419,7 +439,8 @@ export default function HelperButtonGroup() {
             <strong>Scroll wheel</strong> to zoom in or out at your cursor
           </li>
           <li>
-            <strong>Click any agent</strong> (or top chip) to follow &amp; inspect skills/XP
+            <strong>Click any top agent chip</strong> to follow (click again to inspect workstation), or{' '}
+            <strong>click an agent</strong> on the floor
           </li>
           <li>
             <strong>Click props</strong> (Snooker, Badminton, Pantry, Espresso, Mochi!) to summon agents
@@ -479,6 +500,9 @@ export default function HelperButtonGroup() {
             aria-label="Open studio whiteboard"
             onClick={() => {
               studioSfx.play('tap')
+              setShowFunMenu(false)
+              setShowSimulator(false)
+              setShowControlGuide(false)
               dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'ideas' }))
             }}
           >

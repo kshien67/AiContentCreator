@@ -12,7 +12,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from core import intake, paths, settings, studio_review
-from core.jsonstore import now_iso, read_json, write_json
+from core.jsonstore import locked_json, now_iso, read_json
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -31,7 +31,10 @@ def _validate_date(date_str: str) -> str:
     txt = str(date_str or "").strip()
     if not _DATE_RE.match(txt):
         raise ValueError(f"Date must use YYYY-MM-DD format: {date_str!r}")
-    datetime.strptime(txt, "%Y-%m-%d")
+    try:
+        datetime.strptime(txt, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"Invalid calendar date {date_str!r}; expected valid YYYY-MM-DD") from exc
     return txt
 
 
@@ -122,7 +125,17 @@ def get_calendar_view(start_date: Optional[str] = None, days: int = 14) -> dict[
             continue
         staged = o.get("staged") or {}
         receipt = o.get("receipt") or {}
+        win = staged.get("window") or {}
         sched_date = str(staged.get("scheduled_date") or "").strip()
+        sched_time = str(staged.get("scheduled_time") or win.get("window_time") or default_time).strip()
+        if not sched_date and isinstance(win, dict):
+            sched_for = str(win.get("scheduled_for") or "").strip()
+            if sched_for:
+                parts = sched_for.split()
+                if parts and _DATE_RE.match(parts[0]):
+                    sched_date = parts[0]
+                    if len(parts) > 1 and _TIME_RE.match(parts[1]) and not staged.get("scheduled_time"):
+                        sched_time = parts[1]
         if o["status"] == "published" and receipt.get("created_at"):
             pub_date = str(receipt["created_at"])[:10]
             slot_map[key] = {
@@ -140,13 +153,12 @@ def get_calendar_view(start_date: Optional[str] = None, days: int = 14) -> dict[
                 "source": "published",
             }
         elif sched_date and _DATE_RE.match(sched_date):
-            win = staged.get("window") or {}
             slot_map[key] = {
                 "item_type": "output",
                 "item_id": o["project"],
                 "title": o["dish_title"],
                 "date": sched_date,
-                "time": str(staged.get("scheduled_time") or win.get("window_time") or default_time),
+                "time": sched_time or default_time,
                 "series_day": staged.get("series_day"),
                 "status": o["status"],
                 "notes": "",
@@ -247,7 +259,7 @@ def schedule_item(
         iid = paths.sanitize_project_name(item_id)
         out_dir = (paths.OUTPUT_DIR / iid).resolve()
         ws_dir = (paths.WORKSPACE_DIR / iid).resolve()
-        if not out_dir.is_relative_to(paths.OUTPUT_DIR.resolve()):
+        if not out_dir.is_relative_to(paths.OUTPUT_DIR.resolve()) or not ws_dir.is_relative_to(paths.WORKSPACE_DIR.resolve()):
             raise ValueError(f"Invalid output project {item_id!r}")
         if not out_dir.is_dir() and not ws_dir.is_dir():
             raise FileNotFoundError(f"Output project '{iid}' not found")
@@ -274,50 +286,49 @@ def schedule_item(
         "updated_at": now_iso(),
     }
 
-    cal_doc = _load_calendar_doc()
-    remaining = [
-        s
-        for s in cal_doc["slots"]
-        if not (isinstance(s, dict) and s.get("item_type") == it and s.get("item_id") == iid)
-    ]
-    remaining.append(slot)
-    cal_doc["slots"] = remaining
-    cal_doc["updated_at"] = now_iso()
-    write_json(paths.CALENDAR_FILE, cal_doc)
+    with locked_json(paths.CALENDAR_FILE, {"version": 1, "updated_at": None, "slots": []}) as cal_doc:
+        raw_slots = cal_doc.get("slots") if isinstance(cal_doc.get("slots"), list) else []
+        remaining = [
+            s
+            for s in raw_slots
+            if not (isinstance(s, dict) and s.get("item_type") == it and s.get("item_id") == iid)
+        ]
+        remaining.append(slot)
+        cal_doc["version"] = int(cal_doc.get("version") or 1)
+        cal_doc["slots"] = remaining
+        cal_doc["updated_at"] = now_iso()
 
-    # Sync output/<proj>/staged_publish.json or config/my_ideas.json
+    # Sync output/<proj>/staged_publish.json or config/my_ideas.json under lock
     if it == "output":
         out_dir = paths.OUTPUT_DIR / iid
         if out_dir.is_dir():
             staged_path = out_dir / "staged_publish.json"
-            staged = read_json(staged_path, {}) or {}
-            if not isinstance(staged, dict):
-                staged = {}
-            win = dict(staged.get("window") or {})
-            win.update({"action": "defer", "window_time": norm_time, "scheduled_date": norm_date})
-            staged["status"] = "scheduled"
-            staged["project"] = iid
-            staged["scheduled_date"] = norm_date
-            staged["scheduled_time"] = norm_time
-            if day_num is not None:
-                staged["series_day"] = day_num
-            staged["window"] = win
-            staged["updated_at"] = now_iso()
-            write_json(staged_path, staged)
-    else:
-        ideas_doc = read_json(paths.IDEAS_FILE, {"version": 1, "ideas": []}) or {"version": 1, "ideas": []}
-        changed = False
-        for idea in ideas_doc.get("ideas", []):
-            if idea.get("id") == iid:
-                idea["scheduled_date"] = norm_date
-                idea["scheduled_time"] = norm_time
+            with locked_json(staged_path, {}) as staged:
+                if not isinstance(staged, dict):
+                    staged.clear()
+                win = dict(staged.get("window") or {})
+                win.update({"action": "defer", "window_time": norm_time, "scheduled_date": norm_date})
+                staged["status"] = "scheduled"
+                staged["project"] = iid
+                staged["scheduled_date"] = norm_date
+                staged["scheduled_time"] = norm_time
                 if day_num is not None:
-                    idea["series_day"] = day_num
-                changed = True
-                break
-        if changed:
-            ideas_doc["updated_at"] = now_iso()
-            write_json(paths.IDEAS_FILE, ideas_doc)
+                    staged["series_day"] = day_num
+                staged["window"] = win
+                staged["updated_at"] = now_iso()
+    else:
+        with locked_json(paths.IDEAS_FILE, {"version": 1, "ideas": []}) as ideas_doc:
+            changed = False
+            for idea in ideas_doc.get("ideas", []):
+                if idea.get("id") == iid:
+                    idea["scheduled_date"] = norm_date
+                    idea["scheduled_time"] = norm_time
+                    if day_num is not None:
+                        idea["series_day"] = day_num
+                    changed = True
+                    break
+            if changed:
+                ideas_doc["updated_at"] = now_iso()
 
     return {"ok": True, "slot": slot, "calendar": get_calendar_view(start_date=None)}
 
@@ -332,40 +343,42 @@ def unschedule_item(item_type: str, item_id: str) -> dict[str, Any]:
     if not iid:
         raise ValueError("item_id cannot be empty")
 
-    cal_doc = _load_calendar_doc()
-    before = len(cal_doc["slots"])
-    cal_doc["slots"] = [
-        s
-        for s in cal_doc["slots"]
-        if not (isinstance(s, dict) and s.get("item_type") == it and s.get("item_id") == iid)
-    ]
-    removed = len(cal_doc["slots"]) < before
-    if removed:
-        cal_doc["updated_at"] = now_iso()
-        write_json(paths.CALENDAR_FILE, cal_doc)
+    removed = False
+    with locked_json(paths.CALENDAR_FILE, {"version": 1, "updated_at": None, "slots": []}) as cal_doc:
+        raw_slots = cal_doc.get("slots") if isinstance(cal_doc.get("slots"), list) else []
+        kept = [
+            s
+            for s in raw_slots
+            if not (isinstance(s, dict) and s.get("item_type") == it and s.get("item_id") == iid)
+        ]
+        removed = len(kept) < len(raw_slots)
+        if removed:
+            cal_doc["version"] = int(cal_doc.get("version") or 1)
+            cal_doc["slots"] = kept
+            cal_doc["updated_at"] = now_iso()
 
     if it == "output":
         staged_path = paths.OUTPUT_DIR / iid / "staged_publish.json"
         if staged_path.is_file():
-            staged = read_json(staged_path, {}) or {}
-            if isinstance(staged, dict):
-                staged.pop("scheduled_date", None)
-                staged.pop("scheduled_time", None)
-                if staged.get("status") == "scheduled":
-                    staged["status"] = "awaiting_approval"
-                staged["updated_at"] = now_iso()
-                write_json(staged_path, staged)
+            with locked_json(staged_path, {}) as staged:
+                if isinstance(staged, dict):
+                    staged.pop("scheduled_date", None)
+                    staged.pop("scheduled_time", None)
+                    if isinstance(staged.get("window"), dict):
+                        staged["window"].pop("scheduled_date", None)
+                    if staged.get("status") == "scheduled":
+                        staged["status"] = "awaiting_approval"
+                    staged["updated_at"] = now_iso()
     else:
-        ideas_doc = read_json(paths.IDEAS_FILE, {"version": 1, "ideas": []}) or {"version": 1, "ideas": []}
-        changed = False
-        for idea in ideas_doc.get("ideas", []):
-            if idea.get("id") == iid:
-                idea.pop("scheduled_date", None)
-                idea.pop("scheduled_time", None)
-                changed = True
-                break
-        if changed:
-            ideas_doc["updated_at"] = now_iso()
-            write_json(paths.IDEAS_FILE, ideas_doc)
+        with locked_json(paths.IDEAS_FILE, {"version": 1, "ideas": []}) as ideas_doc:
+            changed = False
+            for idea in ideas_doc.get("ideas", []):
+                if idea.get("id") == iid:
+                    idea.pop("scheduled_date", None)
+                    idea.pop("scheduled_time", None)
+                    changed = True
+                    break
+            if changed:
+                ideas_doc["updated_at"] = now_iso()
 
     return {"ok": True, "removed": removed, "calendar": get_calendar_view(start_date=None)}

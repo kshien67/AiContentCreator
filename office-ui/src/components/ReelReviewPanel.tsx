@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import styled from 'styled-components'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import Alert from '@mui/material/Alert'
@@ -17,6 +18,41 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
 
 import { studioSfx } from '../services/StudioSfx'
+import { extractApiError } from '../util'
+
+const ReviewLayout = styled.div`
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+
+  @media (max-width: 920px) {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+`
+
+const CutRowCard = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--studio-bg);
+  border: 1px solid var(--studio-border);
+`
+
+const CutRowControls = styled.div`
+  display: grid;
+  grid-template-columns: 64px minmax(190px, 1.6fr) 84px 84px minmax(135px, 1fr) 68px;
+  gap: 8px;
+  align-items: center;
+
+  @media (max-width: 1060px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+`
 
 export interface CoverVariantMeta {
   filename?: string
@@ -28,6 +64,7 @@ export interface CoverVariantMeta {
 }
 
 export interface EdlCutDraft {
+  clientKey: string
   cut_index: number
   clip: string
   start_sec: number
@@ -113,6 +150,7 @@ export default function ReelReviewPanel({
   const [previewVariant, setPreviewVariant] = useState<'A' | 'B'>('A')
   const [swappingVariant, setSwappingVariant] = useState(false)
   const [coverBust, setCoverBust] = useState<number>(() => Date.now())
+  const [reelBust, setReelBust] = useState<number>(() => Date.now())
   const [captionDraft, setCaptionDraft] = useState('')
   const [savingCaption, setSavingCaption] = useState(false)
   const [edlOpen, setEdlOpen] = useState(false)
@@ -121,7 +159,16 @@ export default function ReelReviewPanel({
   const [edlDraft, setEdlDraft] = useState<EdlDraft | null>(null)
   const [availableClips, setAvailableClips] = useState<string[]>([])
   const [captionStyle, setCaptionStyle] = useState<'karaoke' | 'classic'>('karaoke')
-  const [audioMode, setAudioMode] = useState<'asmr_bgm' | 'tts_bgm'>('asmr_bgm')
+  const [audioMode, setAudioMode] = useState<'asmr_bgm' | 'voiceover_bgm' | 'tts_bgm'>('asmr_bgm')
+  const copiedTimerRef = useRef<number | undefined>(undefined)
+  const edlReqProjectRef = useRef<string>('')
+  const cutKeySeqRef = useRef(1)
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
 
   const loadOutputs = useCallback(async () => {
     try {
@@ -153,22 +200,20 @@ export default function ReelReviewPanel({
     setCaptionDraft(selected?.caption || '')
   }, [selected?.project, selected?.caption])
 
-  useEffect(() => {
-    setEdlDraft(null)
-    setAvailableClips([])
-  }, [selected?.project])
-
   const loadEdlForSelected = useCallback(async (project: string) => {
+    edlReqProjectRef.current = project
     setEdlLoading(true)
     try {
       const res = await fetch(`/api/outputs/${encodeURIComponent(project)}/edl`)
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not load EDL')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not load EDL'))
+      if (edlReqProjectRef.current !== project) return
       const doc = data.edl || {}
       setEdlDraft({
         hook_text: doc.hook_text || '',
         cover_headline: doc.cover_headline || '',
         cuts: (doc.cuts || []).map((c: any, i: number) => ({
+          clientKey: `cut-${cutKeySeqRef.current++}`,
           cut_index: i,
           clip: c.clip || '',
           start_sec: Number(c.start_sec ?? 0),
@@ -182,18 +227,30 @@ export default function ReelReviewPanel({
       })
       setAvailableClips(data.available_clips || [])
     } catch (err: any) {
-      onNotice(`Error: ${err.message}`)
+      if (edlReqProjectRef.current === project) {
+        onNotice(`Error: ${err.message}`)
+      }
     } finally {
-      setEdlLoading(false)
+      if (edlReqProjectRef.current === project) {
+        setEdlLoading(false)
+      }
     }
   }, [onNotice])
+
+  useEffect(() => {
+    setEdlDraft(null)
+    setAvailableClips([])
+    if (edlOpen && selected?.project) {
+      loadEdlForSelected(selected.project)
+    }
+  }, [selected?.project, edlOpen, loadEdlForSelected])
 
   const handleToggleEdlEditor = async () => {
     if (!selected) return
     const next = !edlOpen
     setEdlOpen(next)
     studioSfx.play('tap')
-    if (next && !edlDraft) {
+    if (next && !edlDraft && !edlLoading) {
       await loadEdlForSelected(selected.project)
     }
   }
@@ -205,6 +262,10 @@ export default function ReelReviewPanel({
       onNotice('Error: Caption cannot be empty.')
       return
     }
+    if (trimmed.length >= 2200) {
+      onNotice('Error: Caption must be under 2,200 characters (max 2,199).')
+      return
+    }
     setSavingCaption(true)
     studioSfx.play('tap')
     try {
@@ -213,8 +274,8 @@ export default function ReelReviewPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ caption: trimmed }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not save caption')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not save caption'))
       studioSfx.play('saved')
       onNotice(`${selected.project}: caption saved (${data.caption_len} chars).`)
       await loadOutputs()
@@ -248,6 +309,10 @@ export default function ReelReviewPanel({
 
   const handleSaveEdl = async (rerenderAfter: boolean) => {
     if (!selected || !edlDraft || edlSaving) return
+    if (!edlDraft.hook_text.trim()) {
+      onNotice('Error: Hook line cannot be blank.')
+      return
+    }
     setEdlSaving(rerenderAfter ? 'rerender' : 'save')
     studioSfx.play('tap')
     try {
@@ -255,7 +320,7 @@ export default function ReelReviewPanel({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          hook_text: edlDraft.hook_text,
+          hook_text: edlDraft.hook_text.trim(),
           cover_headline: edlDraft.cover_headline,
           cuts: edlDraft.cuts.map((c) => ({
             clip: c.clip,
@@ -269,8 +334,8 @@ export default function ReelReviewPanel({
           })),
         }),
       })
-      const saveData = await saveRes.json()
-      if (!saveRes.ok) throw new Error(saveData.detail || 'Could not save EDL')
+      const saveData = await saveRes.json().catch(() => ({}))
+      if (!saveRes.ok) throw new Error(extractApiError(saveData, 'Could not save EDL'))
 
       if (rerenderAfter) {
         const renRes = await fetch(`/api/outputs/${encodeURIComponent(selected.project)}/rerender`, {
@@ -283,9 +348,11 @@ export default function ReelReviewPanel({
             caption_style: captionStyle,
           }),
         })
-        const renData = await renRes.json()
-        if (!renRes.ok) throw new Error(renData.detail || 'Re-render failed')
-        setCoverBust(Date.now())
+        const renData = await renRes.json().catch(() => ({}))
+        if (!renRes.ok) throw new Error(extractApiError(renData, 'Re-render failed'))
+        const nowBust = Date.now()
+        setCoverBust(nowBust)
+        setReelBust(nowBust)
         onNotice(
           `${selected.project}: re-rendered (${captionStyle}, ${audioMode}) + refreshed A/B covers.`
         )
@@ -311,8 +378,8 @@ export default function ReelReviewPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ variant }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not switch cover variant')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not switch cover variant'))
       studioSfx.play('saved')
       setPreviewVariant(variant)
       setCoverBust(Date.now())
@@ -332,7 +399,8 @@ export default function ReelReviewPanel({
       await navigator.clipboard.writeText(txt)
       studioSfx.play('saved')
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
+      clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
     } catch {
       onNotice('Error: Could not access clipboard in this browser context.')
     }
@@ -348,8 +416,8 @@ export default function ReelReviewPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dry_run: dryRun, immediate: true }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Approval request failed')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Approval request failed'))
       studioSfx.play('saved')
       const mode = data.result?.mode || (dryRun ? 'dry_run' : 'published')
       onNotice(
@@ -366,15 +434,7 @@ export default function ReelReviewPanel({
   }
 
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        display: 'grid',
-        gridTemplateColumns: '290px 1fr',
-        gap: 16,
-      }}
-    >
+    <ReviewLayout>
       {/* Left: Output Project Queue */}
       <div
         style={{
@@ -397,9 +457,8 @@ export default function ReelReviewPanel({
 
         {outputs.length === 0 ? (
           <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)', lineHeight: 1.5 }}>
-            No rendered projects in <code>output/</code> yet. Run a pipeline in the{' '}
-            <strong>Series and floor</strong> tab or via CLI{' '}
-            <code>orchestrator.py --project ...</code>.
+            No rendered Reels yet. Start a production run in the{' '}
+            <strong>Series and floor</strong> tab.
           </div>
         ) : (
           outputs.map((item) => {
@@ -446,6 +505,7 @@ export default function ReelReviewPanel({
       {/* Right: 9:16 Video & 1080x1080 Safe Cover + Caption + QA + Approve */}
       <div
         style={{
+          minWidth: 0,
           background: 'var(--studio-bg)',
           borderRadius: 13,
           padding: 16,
@@ -520,11 +580,11 @@ export default function ReelReviewPanel({
                 </div>
                 {selected.reel_url ? (
                   <video
-                    key={`${selected.reel_url}-${coverBust}`}
+                    key={`${selected.reel_url}-${reelBust}`}
                     controls
                     playsInline
                     preload="metadata"
-                    src={`${selected.reel_url}?v=${coverBust}`}
+                    src={`${selected.reel_url}?v=${reelBust}`}
                     poster={selected.cover_url ? `${selected.cover_url}?v=${coverBust}` : undefined}
                     style={{
                       width: 196,
@@ -726,10 +786,10 @@ export default function ReelReviewPanel({
                     <strong
                       style={{
                         fontSize: 12.5,
-                        color: captionDraft.length > 2200 ? '#f07167' : 'var(--studio-ink)',
+                        color: captionDraft.length >= 2200 ? '#f07167' : 'var(--studio-ink)',
                       }}
                     >
-                      IG Caption ({captionDraft.length} / 2200 chars)
+                      IG Caption ({captionDraft.length} / 2199 chars)
                     </strong>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <Button
@@ -745,7 +805,7 @@ export default function ReelReviewPanel({
                         variant="contained"
                         color="secondary"
                         startIcon={<SaveIcon />}
-                        disabled={savingCaption || !captionDraft.trim() || captionDraft.length > 2200}
+                        disabled={savingCaption || !captionDraft.trim() || captionDraft.length >= 2200}
                         onClick={handleSaveCaption}
                       >
                         {savingCaption ? 'Saving...' : 'Save Caption'}
@@ -782,9 +842,9 @@ export default function ReelReviewPanel({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <div>
-                    <strong style={{ fontSize: 13.5 }}>Phase 7A — Interactive EDL & Caption Studio</strong>
+                    <strong style={{ fontSize: 13.5 }}>Interactive EDL &amp; Caption Studio</strong>
                     <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)' }}>
-                      Adjust hook, cover headline, cut trims & karaoke lines, then re-render with Devon + Chloe.
+                      Adjust hook, cover headline, cut trims &amp; karaoke lines, then re-render with Devon + Chloe.
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -804,10 +864,13 @@ export default function ReelReviewPanel({
                       size="small"
                       label="Audio"
                       value={audioMode}
-                      onChange={(e) => setAudioMode(e.target.value as 'asmr_bgm' | 'tts_bgm')}
-                      style={{ minWidth: 135 }}
+                      onChange={(e) =>
+                        setAudioMode(e.target.value as 'asmr_bgm' | 'voiceover_bgm' | 'tts_bgm')
+                      }
+                      style={{ minWidth: 150 }}
                     >
                       <MenuItem value="asmr_bgm">ASMR + BGM</MenuItem>
+                      <MenuItem value="voiceover_bgm">Voiceover + BGM</MenuItem>
                       <MenuItem value="tts_bgm">Local TTS + BGM</MenuItem>
                     </TextField>
                     <Button
@@ -859,98 +922,100 @@ export default function ReelReviewPanel({
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {edlDraft.cuts.map((cut, idx) => (
-                        <div
-                          key={`${idx}-${cut.clip}-${cut.start_sec}`}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '56px 130px 78px 78px 130px 1fr 68px',
-                            gap: 8,
-                            alignItems: 'center',
-                            padding: '8px 10px',
-                            borderRadius: 9,
-                            background: 'var(--studio-bg)',
-                            border: '1px solid var(--studio-border)',
-                          }}
-                        >
-                          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--studio-accent)' }}>
-                            #{idx + 1} · {Math.max(0, cut.end_sec - cut.start_sec).toFixed(1)}s
-                          </div>
-                          {availableClips.length > 0 ? (
+                        <CutRowCard key={cut.clientKey}>
+                          <CutRowControls>
+                            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--studio-accent)', whiteSpace: 'nowrap' }}>
+                              #{idx + 1} · {Math.max(0, cut.end_sec - cut.start_sec).toFixed(1)}s
+                            </div>
+                            {availableClips.length > 0 ? (
+                              <TextField
+                                select
+                                size="small"
+                                label="Clip"
+                                fullWidth
+                                value={cut.clip}
+                                onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
+                              >
+                                {availableClips.map((c) => (
+                                  <MenuItem key={c} value={c}>
+                                    {c}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                            ) : (
+                              <TextField
+                                size="small"
+                                label="Clip"
+                                fullWidth
+                                value={cut.clip}
+                                onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
+                              />
+                            )}
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="Start"
+                              fullWidth
+                              inputProps={{ step: 0.1, min: 0 }}
+                              value={cut.start_sec}
+                              onChange={(e) => {
+                                const parsed = parseFloat(e.target.value)
+                                handleUpdateCut(idx, { start_sec: Number.isFinite(parsed) ? parsed : 0 })
+                              }}
+                            />
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="End"
+                              fullWidth
+                              inputProps={{ step: 0.1, min: 0.2 }}
+                              value={cut.end_sec}
+                              onChange={(e) => {
+                                const parsed = parseFloat(e.target.value)
+                                handleUpdateCut(idx, { end_sec: Number.isFinite(parsed) ? parsed : 0.2 })
+                              }}
+                            />
                             <TextField
                               select
                               size="small"
-                              label="Clip"
-                              value={cut.clip}
-                              onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
+                              label="Framing"
+                              fullWidth
+                              value={cut.framing}
+                              onChange={(e) =>
+                                handleUpdateCut(idx, { framing: e.target.value as EdlCutDraft['framing'] })
+                              }
                             >
-                              {availableClips.map((c) => (
-                                <MenuItem key={c} value={c}>
-                                  {c}
-                                </MenuItem>
-                              ))}
+                              <MenuItem value="closeup_handheld">Closeup</MenuItem>
+                              <MenuItem value="side_tripod">Side Tripod</MenuItem>
+                              <MenuItem value="overhead">Overhead</MenuItem>
                             </TextField>
-                          ) : (
-                            <TextField
-                              size="small"
-                              label="Clip"
-                              value={cut.clip}
-                              onChange={(e) => handleUpdateCut(idx, { clip: e.target.value })}
-                            />
-                          )}
-                          <TextField
-                            size="small"
-                            type="number"
-                            label="Start"
-                            inputProps={{ step: 0.1, min: 0 }}
-                            value={cut.start_sec}
-                            onChange={(e) => handleUpdateCut(idx, { start_sec: Number(e.target.value) })}
-                          />
-                          <TextField
-                            size="small"
-                            type="number"
-                            label="End"
-                            inputProps={{ step: 0.1, min: 0.2 }}
-                            value={cut.end_sec}
-                            onChange={(e) => handleUpdateCut(idx, { end_sec: Number(e.target.value) })}
-                          />
-                          <TextField
-                            select
-                            size="small"
-                            label="Framing"
-                            value={cut.framing}
-                            onChange={(e) =>
-                              handleUpdateCut(idx, { framing: e.target.value as EdlCutDraft['framing'] })
-                            }
-                          >
-                            <MenuItem value="closeup_handheld">Closeup</MenuItem>
-                            <MenuItem value="side_tripod">Side Tripod</MenuItem>
-                            <MenuItem value="overhead">Overhead</MenuItem>
-                          </TextField>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                              <IconButton
+                                size="small"
+                                aria-label={`Move cut ${idx + 1} up`}
+                                disabled={idx === 0}
+                                onClick={() => handleMoveCut(idx, -1)}
+                              >
+                                <ArrowUpwardIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                aria-label={`Move cut ${idx + 1} down`}
+                                disabled={idx === edlDraft.cuts.length - 1}
+                                onClick={() => handleMoveCut(idx, 1)}
+                              >
+                                <ArrowDownwardIcon fontSize="small" />
+                              </IconButton>
+                            </div>
+                          </CutRowControls>
                           <TextField
                             size="small"
                             label="Overlay / Karaoke Cue"
+                            fullWidth
                             value={cut.overlay_text}
                             onChange={(e) => handleUpdateCut(idx, { overlay_text: e.target.value })}
                           />
-                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <IconButton
-                              size="small"
-                              aria-label={`Move cut ${idx + 1} up`}
-                              disabled={idx === 0}
-                              onClick={() => handleMoveCut(idx, -1)}
-                            >
-                              <ArrowUpwardIcon fontSize="small" />
-                            </IconButton>
-                            <IconButton
-                              size="small"
-                              aria-label={`Move cut ${idx + 1} down`}
-                              disabled={idx === edlDraft.cuts.length - 1}
-                              onClick={() => handleMoveCut(idx, 1)}
-                            >
-                              <ArrowDownwardIcon fontSize="small" />
-                            </IconButton>
-                          </div>
-                        </div>
+                        </CutRowCard>
                       ))}
                     </div>
                   </>
@@ -960,6 +1025,6 @@ export default function ReelReviewPanel({
           </>
         )}
       </div>
-    </div>
+    </ReviewLayout>
   )
 }

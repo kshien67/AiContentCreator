@@ -137,6 +137,10 @@ export default class AgentNPC extends Player {
     this.onActivityInterrupt = undefined
     this.speedOverride = null
     this.onArrive = undefined
+    this.animLockedUntil = 0
+    this.scene.tweens.killTweensOf(this)
+    this.setAngle(0)
+    this.setScale(1)
     cb?.()
   }
 
@@ -295,6 +299,7 @@ export default class AgentNPC extends Player {
       const keepParty = status === 'DONE' && this.busyActivity === 'victory_party'
       if (!keepParty) {
         this.interruptActivity()
+        clearTimeout(this.speakingTimer)
         this.inHuddle = false
         this.speaking = false
         if (

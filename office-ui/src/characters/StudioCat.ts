@@ -30,6 +30,9 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
   private danceClock = 0
   private danceNoteClock = 0
   private danceTween?: Phaser.Tweens.Tween
+  private stuckMs = 0
+  private lastPosX = 0
+  private lastPosY = 0
   bubbleText: string | null = null
   private bubbleTimer?: number
 
@@ -55,6 +58,8 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
     }
 
     this.nextMoveAt = scene.time.now + 6000
+    this.lastPosX = this.x
+    this.lastPosY = this.y
     this.setInteractive({ useHandCursor: true })
     this.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       if ((pointer as any).wasDrag) return
@@ -155,6 +160,9 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
     this.nappingUntil = 0
     const pts = this.navGrid.findPath(this.x, this.y, x, y)
     this.waypoints = pts
+    this.stuckMs = 0
+    this.lastPosX = this.x
+    this.lastPosY = this.y
     this.busyUntil = this.scene.time.now + 5000
     ;(this as any)._catSpeed = speed
   }
@@ -255,8 +263,23 @@ export default class StudioCat extends Phaser.Physics.Arcade.Sprite {
         this.setFlipX(dx < -1)
         this.animClock += dt
         this.setFrame(Math.floor(this.animClock / 140) % 2 === 0 ? 1 : 2)
+
+        this.stuckMs += dt
+        if (this.stuckMs >= 700) {
+          const moved = Math.hypot(this.x - this.lastPosX, this.y - this.lastPosY)
+          this.lastPosX = this.x
+          this.lastPosY = this.y
+          this.stuckMs = 0
+          if (moved < 3) {
+            this.waypoints = []
+            body?.setVelocity(0, 0)
+            this.setFrame(0)
+            this.nextMoveAt = t + Phaser.Math.Between(4000, 8000)
+          }
+        }
       }
     } else {
+      this.stuckMs = 0
       body?.setVelocity(0, 0)
       if (t < this.dancingUntil) {
         if (!this.danceArrived) this.beginDanceGroove()

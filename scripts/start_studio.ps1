@@ -151,14 +151,18 @@ try {
                     $svc.GivenUp = $true
                     continue
                 }
+                if ($svc.NextRetry -eq [datetime]::MinValue) {
+                    $nextAttempt = $svc.Restarts + 1
+                    $delaySec = [Math]::Min(30, [Math]::Pow(2, $nextAttempt))
+                    $svc.NextRetry = $now.AddSeconds($delaySec)
+                    Write-Warning "[Studio] $($svc.Name) exited (code $($p.ExitCode)). Restart #$nextAttempt in ${delaySec}s..."
+                    continue
+                }
                 if ($now -ge $svc.NextRetry) {
-                    $svc.Restarts += 1
-                    $delaySec = [Math]::Min(30, [Math]::Pow(2, $svc.Restarts))
-                    Write-Warning "[Studio] $($svc.Name) exited (code $($p.ExitCode)). Restart #$($svc.Restarts) in ${delaySec}s..."
-                    Start-Sleep -Seconds $delaySec
+                    $restarts = $svc.Restarts + 1
                     $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
                     $restarted = Start-ServiceProcess -Name $svc.Name -ArgString $svc.Args -LogPrefix $svc.LogPrefix
-                    $restarted.Restarts = $svc.Restarts
+                    $restarted.Restarts = $restarts
                     $services[$idx] = $restarted
                 }
             }

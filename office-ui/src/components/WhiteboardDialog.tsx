@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import styled, { keyframes } from 'styled-components'
 import Button from '@mui/material/Button'
 import TextField from '@mui/material/TextField'
@@ -19,7 +19,8 @@ import Game from '../scenes/Game'
 import { useAppSelector, useAppDispatch } from '../hooks'
 import { closeWhiteboardDialog, setWhiteboardTab } from '../stores/WhiteboardStore'
 import { pushChatMessage } from '../stores/ChatStore'
-import { AGENT_BLUEPRINTS } from '../types/StudioTypes'
+import { AGENT_BLUEPRINTS, AGENT_ORDER } from '../types/StudioTypes'
+import { extractApiError } from '../util'
 import { studioSfx } from '../services/StudioSfx'
 import ReelReviewPanel from './ReelReviewPanel'
 import ContentCalendarPanel from './ContentCalendarPanel'
@@ -107,6 +108,7 @@ const ContentGrid = styled.div`
 `
 
 const CardPanel = styled.div`
+  min-width: 0;
   background: var(--studio-bg);
   border-radius: 13px;
   padding: 16px;
@@ -119,6 +121,7 @@ const CardPanel = styled.div`
 
 const SegmentedTabs = styled.div`
   position: relative;
+  width: 100%;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 3px;
@@ -148,6 +151,9 @@ const SegmentedSlider = styled.div<{ $index: number }>`
 const SegmentedBtn = styled.button<{ $active: boolean }>`
   position: relative;
   z-index: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   appearance: none;
   border: 0;
   background: transparent;
@@ -198,6 +204,27 @@ export default function WhiteboardDialog() {
   const [pipelineBusy, setPipelineBusy] = useState(false)
   const [pipelineStarting, setPipelineStarting] = useState(false)
 
+  const timersRef = useRef<number[]>([])
+  const scheduleReset = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms)
+    timersRef.current.push(id)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => clearTimeout(id))
+      timersRef.current = []
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') dispatch(closeWhiteboardDialog())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dispatch])
+
   const loadIntake = useCallback(async () => {
     try {
       const [cRes, iRes, pRes] = await Promise.all([
@@ -221,12 +248,35 @@ export default function WhiteboardDialog() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!pipelineBusy) return
+    let cancelled = false
+    fetch('/api/pipeline/projects')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((pData) => {
+        if (cancelled || !pData) return
+        setInboxProjects(pData.projects || [])
+        setPipelineBusy(Boolean(pData.running))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [officeState.seq, pipelineBusy])
+
+  const selectTab = (tab: 'ideas' | 'creators' | 'huddles' | 'pipeline' | 'review' | 'calendar' | 'analytics') => {
+    setNotice(null)
+    dispatch(setWhiteboardTab(tab))
+  }
+
   const handleLaunchHuddle = async (e: React.FormEvent) => {
     e.preventDefault()
-    const game = phaserGame.scene.keys.game as Game
-    dispatch(closeWhiteboardDialog())
-    await game?.network?.triggerHuddle(huddleTopic.trim() || undefined, undefined, huddleLocation)
+    const topic = huddleTopic.trim() || undefined
+    const loc = huddleLocation
     setHuddleTopic('')
+    dispatch(closeWhiteboardDialog())
+    const game = phaserGame.scene.keys.game as Game
+    await game?.network?.triggerHuddle(topic, undefined, loc)
   }
 
   const handleRunElenaScan = async () => {
@@ -240,11 +290,11 @@ export default function WhiteboardDialog() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dry_run: false, include_retrospective: true }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Elena scan failed')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Elena scan failed'))
       studioSfx.play('saved')
       setScanDone(true)
-      window.setTimeout(() => setScanDone(false), 1800)
+      scheduleReset(() => setScanDone(false), 1800)
       setNotice(data.scan?.summary || 'Elena research scan finished.')
       dispatch(
         pushChatMessage({
@@ -277,9 +327,10 @@ export default function WhiteboardDialog() {
           background: true,
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not start pipeline')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not start pipeline'))
       setPipelineBusy(true)
+      setPipelineStarting(false)
       studioSfx.play('saved')
       dispatch(
         pushChatMessage({
@@ -287,14 +338,13 @@ export default function WhiteboardDialog() {
           createdAt: Date.now(),
           content: `Production pipeline started for ${selectedProject} (${
             pipelineDryRun ? 'Dry-Run QA' : 'Live Publish'
-          }). Watch Marcus -> Devon -> Chloe -> Maya on the studio floor.`,
+          }). Watch Marcus → Devon → Chloe → Maya on the studio floor.`,
         })
       )
       dispatch(closeWhiteboardDialog())
     } catch (err: any) {
-      setNotice(`Error: ${err.message}`)
-    } finally {
       setPipelineStarting(false)
+      setNotice(`Error: ${err.message}`)
     }
   }
 
@@ -316,15 +366,15 @@ export default function WhiteboardDialog() {
           added_via: 'office',
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not save idea')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not save idea'))
       setConcept('')
       setNotes('')
       setCategory('')
       studioSfx.play('saved')
       setIdeaSaved(true)
-      window.setTimeout(() => setIdeaSaved(false), 1800)
-      setNotice(`Saved ${data.idea.id} (${data.idea.category}) to config/my_ideas.json`)
+      scheduleReset(() => setIdeaSaved(false), 1800)
+      setNotice(`Saved ${data.idea.id} (${data.idea.category}) to studio ideas.`)
       dispatch(
         pushChatMessage({
           author: 'Elena',
@@ -351,15 +401,15 @@ export default function WhiteboardDialog() {
           added_via: 'office',
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not save creator')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not save creator'))
       setHandleOrUrl('')
       setFocusNote('')
       studioSfx.play('saved')
       setCreatorAdded(true)
-      window.setTimeout(() => setCreatorAdded(false), 1800)
+      scheduleReset(() => setCreatorAdded(false), 1800)
       setNotice(
-        `${data.created ? 'Added' : 'Updated'} ${data.creator.id} (${data.creator.platform}) in creators_watchlist.json`
+        `${data.created ? 'Added' : 'Updated'} ${data.creator.id} (${data.creator.platform}) in creator watchlist.`
       )
       dispatch(
         pushChatMessage({
@@ -377,14 +427,16 @@ export default function WhiteboardDialog() {
   const handleToggleCreator = async (c: any) => {
     const next = c.status === 'active' ? 'paused' : 'active'
     try {
-      const res = await fetch(`/api/creators/${c.id}`, {
+      const res = await fetch(`/api/creators/${encodeURIComponent(c.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: next }),
       })
-      if (res.ok) loadIntake()
-    } catch {
-      // ignore
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not update creator status'))
+      loadIntake()
+    } catch (err: any) {
+      setNotice(`Error: ${err.message || 'Could not update creator status'}`)
     }
   }
 
@@ -399,83 +451,15 @@ export default function WhiteboardDialog() {
           <CloseIcon />
         </IconButton>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 40, flexWrap: 'wrap', gap: 10 }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 21 }}>Studio whiteboard and intake</h3>
-            <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
-              Synced identically with Telegram (/creator, /idea) and config/*.json
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 40, flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 21 }}>Studio whiteboard and intake</h3>
+              <div style={{ fontSize: 13, color: 'var(--studio-ink-muted)' }}>
+                Synced live with Telegram (/creator, /idea) and studio memory
+              </div>
             </div>
-          </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <SegmentedTabs role="tablist" aria-label="Whiteboard sections">
-              <SegmentedSlider
-                $index={
-                  activeTab === 'ideas'
-                    ? 0
-                    : activeTab === 'creators'
-                    ? 1
-                    : activeTab === 'huddles'
-                    ? 2
-                    : activeTab === 'pipeline'
-                    ? 3
-                    : activeTab === 'review'
-                    ? 4
-                    : activeTab === 'calendar'
-                    ? 5
-                    : 6
-                }
-              />
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'ideas'}
-                onClick={() => dispatch(setWhiteboardTab('ideas'))}
-              >
-                Cooking ideas ({ideas.length})
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'creators'}
-                onClick={() => dispatch(setWhiteboardTab('creators'))}
-              >
-                Creators ({creators.length})
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'huddles'}
-                onClick={() => dispatch(setWhiteboardTab('huddles'))}
-              >
-                Huddles ({skillsDoc?.recent_discussions?.length || 0})
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'pipeline'}
-                onClick={() => dispatch(setWhiteboardTab('pipeline'))}
-              >
-                Series and floor
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'review'}
-                onClick={() => dispatch(setWhiteboardTab('review'))}
-              >
-                Review hub
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'calendar'}
-                onClick={() => dispatch(setWhiteboardTab('calendar'))}
-              >
-                Calendar
-              </SegmentedBtn>
-              <SegmentedBtn
-                type="button"
-                $active={activeTab === 'analytics'}
-                onClick={() => dispatch(setWhiteboardTab('analytics'))}
-              >
-                Analytics
-              </SegmentedBtn>
-            </SegmentedTabs>
             <Button
               size="small"
               variant="contained"
@@ -487,14 +471,104 @@ export default function WhiteboardDialog() {
               {scanRunning ? 'Elena scanning...' : scanDone ? 'Scan complete ✓' : 'Run Elena scan'}
             </Button>
           </div>
+
+          <SegmentedTabs role="tablist" aria-label="Whiteboard sections">
+            <SegmentedSlider
+              $index={
+                activeTab === 'ideas'
+                  ? 0
+                  : activeTab === 'creators'
+                  ? 1
+                  : activeTab === 'huddles'
+                  ? 2
+                  : activeTab === 'pipeline'
+                  ? 3
+                  : activeTab === 'review'
+                  ? 4
+                  : activeTab === 'calendar'
+                  ? 5
+                  : 6
+              }
+            />
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ideas'}
+              $active={activeTab === 'ideas'}
+              onClick={() => selectTab('ideas')}
+            >
+              Cooking ideas ({ideas.length})
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'creators'}
+              $active={activeTab === 'creators'}
+              onClick={() => selectTab('creators')}
+            >
+              Creators ({creators.length})
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'huddles'}
+              $active={activeTab === 'huddles'}
+              onClick={() => selectTab('huddles')}
+            >
+              Huddles ({skillsDoc?.recent_discussions?.length || 0})
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pipeline'}
+              $active={activeTab === 'pipeline'}
+              onClick={() => selectTab('pipeline')}
+            >
+              Series and floor
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'review'}
+              $active={activeTab === 'review'}
+              onClick={() => selectTab('review')}
+            >
+              Review hub
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'calendar'}
+              $active={activeTab === 'calendar'}
+              onClick={() => selectTab('calendar')}
+            >
+              Calendar
+            </SegmentedBtn>
+            <SegmentedBtn
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'analytics'}
+              $active={activeTab === 'analytics'}
+              onClick={() => selectTab('analytics')}
+            >
+              Analytics
+            </SegmentedBtn>
+          </SegmentedTabs>
         </div>
 
-        {notice && <Alert severity={notice.startsWith('Error') ? 'error' : 'success'}>{notice}</Alert>}
+        {notice && (
+          <Alert
+            severity={notice.startsWith('Error') ? 'error' : 'success'}
+            onClose={() => setNotice(null)}
+          >
+            {notice}
+          </Alert>
+        )}
 
         {activeTab === 'ideas' && (
           <ContentGrid>
             <CardPanel as="form" onSubmit={handleAddIdea}>
-              <h4 style={{ margin: 0 }}>Queue Original Cooking Idea</h4>
+              <h4 style={{ margin: 0 }}>Queue cooking idea</h4>
               <TextField
                 label="Dish / Hook Concept"
                 placeholder="RM8 creamy mushroom pasta for lazy weeknights"
@@ -529,7 +603,7 @@ export default function WhiteboardDialog() {
                 fullWidth
               />
               <Button type="submit" variant="contained" color={ideaSaved ? 'success' : 'secondary'}>
-                {ideaSaved ? 'Saved ✓' : 'Save to my_ideas.json'}
+                {ideaSaved ? 'Saved ✓' : 'Save cooking idea'}
               </Button>
             </CardPanel>
 
@@ -578,7 +652,7 @@ export default function WhiteboardDialog() {
         {activeTab === 'creators' && (
           <ContentGrid>
             <CardPanel as="form" onSubmit={handleAddCreator}>
-              <h4 style={{ margin: 0 }}>Add Reference Creator</h4>
+              <h4 style={{ margin: 0 }}>Add reference creator</h4>
               <TextField
                 label="IG / TikTok URL or @handle"
                 placeholder="https://www.instagram.com/somecook/"
@@ -599,7 +673,7 @@ export default function WhiteboardDialog() {
                 fullWidth
               />
               <Button type="submit" variant="contained" color={creatorAdded ? 'success' : 'secondary'}>
-                {creatorAdded ? 'Added ✓' : 'Save to creators_watchlist.json'}
+                {creatorAdded ? 'Added ✓' : 'Save creator'}
               </Button>
             </CardPanel>
 
@@ -660,12 +734,11 @@ export default function WhiteboardDialog() {
             <CardPanel as="form" onSubmit={handleLaunchHuddle}>
               <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ForumIcon fontSize="small" color="primary" />
-                <span>Launch Team Brainstorm</span>
+                <span>Launch team brainstorm</span>
               </h4>
               <div style={{ fontSize: 13, color: '#b8c0dc', lineHeight: 1.5 }}>
-                Agents walk together, discuss viral cooking hooks, save new concepts into{' '}
-                <code>my_ideas.json</code>, append rules to <code>creative_playbook.json</code>, and
-                level up skills.
+                Agents walk together, discuss viral cooking hooks, queue new concepts, update the
+                creative playbook, and level up skills.
               </div>
               <TextField
                 label="Optional Discussion Topic"
@@ -820,7 +893,7 @@ export default function WhiteboardDialog() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <div>
-                  <h4 style={{ margin: 0 }}>Production Pipeline (Marcus -&gt; Devon -&gt; Chloe -&gt; Maya)</h4>
+                  <h4 style={{ margin: 0 }}>Production Pipeline (Marcus → Devon → Chloe → Maya)</h4>
                   <div style={{ fontSize: 12, color: 'var(--studio-ink-muted)', marginTop: 2 }}>
                     Triggers live 4-agent handoff arcs, FFmpeg render, cover selection &amp; Pre-Flight QA Gate on the studio floor.
                   </div>
@@ -878,10 +951,10 @@ export default function WhiteboardDialog() {
 
             <h4 style={{ margin: '4px 0 0' }}>
               Active Series: Day {officeState.studio.active_series_day} · Next Daily Sync:{' '}
-              {officeState.studio.next_daily_scan} MYT
+              {officeState.studio.next_daily_scan}
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-              {Object.values(officeState.agents).map((ag) => (
+              {AGENT_ORDER.map((id) => officeState.agents[id]).filter(Boolean).map((ag) => (
                 <div
                   key={ag.id}
                   style={{

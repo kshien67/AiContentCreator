@@ -20,7 +20,7 @@ import re
 from typing import Any, Optional
 
 from agents import state_manager
-from core import intake, paths, settings, skill_loader
+from core import intake, llm_client, paths, settings, skill_loader
 from core.jsonstore import locked_json, now_iso, read_json
 
 AGENT_IDS = ("elena", "marcus", "devon", "chloe", "maya")
@@ -285,22 +285,11 @@ def _try_gemini_huddle(
     participants: list[str],
     location: str,
 ) -> Optional[dict[str, Any]]:
-    api_key = settings.get("gemini.api_key", "")
-    if not api_key:
-        return None
-    try:
-        from google import genai
-        from google.genai import types
-    except Exception:
-        return None
-
     ideas_doc = read_json(paths.IDEAS_FILE, {"ideas": []}) or {"ideas": []}
-    playbook_doc = read_json(paths.PLAYBOOK_FILE, {"rules": {}}) or {"rules": {}}
     series_doc = read_json(paths.SERIES_FILE, {"current_day": 1}) or {"current_day": 1}
     recent_concepts = [i.get("concept", "") for i in ideas_doc.get("ideas", [])[-6:]]
 
     currency = settings.get("studio.currency", "RM")
-    model_name = settings.get("gemini.model", "gemini-2.5-flash")
 
     equipped_lines = []
     for pid in participants:
@@ -350,17 +339,15 @@ Return STRICT JSON matching this schema:
 }}
 Provide 4 conversational turns and 2 skill_gains."""
 
+    data, provider = llm_client.generate_json(
+        prompt,
+        agent_id=None,
+        temperature=0.85,
+        dry_run=False,
+    )
+    if not data:
+        return None
     try:
-        client = genai.Client(api_key=api_key)
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.85,
-            ),
-        )
-        data = json.loads(resp.text)
         turns = [
             {"speaker": t["speaker"].lower(), "text": str(t["text"])[:140]}
             for t in data.get("turns", [])
@@ -397,7 +384,7 @@ Provide 4 conversational turns and 2 skill_gains."""
             },
             "playbook_rule": str(data.get("playbook_rule", "")).strip(),
             "skill_gains": skill_gains,
-            "source": "gemini",
+            "source": provider,
         }
     except Exception:
         return None

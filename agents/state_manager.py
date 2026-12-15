@@ -26,7 +26,7 @@ import traceback
 from contextlib import contextmanager
 from typing import Any, AsyncIterator, Callable, Iterator, Optional
 
-from core import paths
+from core import paths, settings
 from core.jsonstore import locked_json, now_iso, read_json
 from core.schemas import AgentStatus
 
@@ -55,6 +55,10 @@ _listeners_lock = threading.Lock()
 # ------------------------------------------------------------------ document
 def _blank_agent(agent_id: str) -> dict:
     r = ROSTER[agent_id]
+    summary = r["idle_summary"]
+    if agent_id == "elena":
+        sync_t = str(settings.get("studio.daily_sync_time", "09:00") or "09:00")
+        summary = f"Waiting for {sync_t} daily scan"
     return {
         "id": agent_id,
         "name": r["name"],
@@ -62,7 +66,7 @@ def _blank_agent(agent_id: str) -> dict:
         "department": r["department"],
         "zone": r["zone"],
         "status": AgentStatus.IDLE.value,
-        "task_summary": r["idle_summary"],
+        "task_summary": summary,
         "progress_pct": None,
         "current_project": None,
         "output_files": [],
@@ -73,12 +77,13 @@ def _blank_agent(agent_id: str) -> dict:
 
 
 def _blank_state() -> dict:
+    sync_t = str(settings.get("studio.daily_sync_time", "09:00") or "09:00")
     return {
         "version": 1,
         "seq": 0,
         "updated_at": now_iso(),
         "low_power_mode": False,
-        "studio": {"active_series_day": 1, "current_project": None, "next_daily_scan": "09:00"},
+        "studio": {"active_series_day": 1, "current_project": None, "next_daily_scan": sync_t},
         "agents": {aid: _blank_agent(aid) for aid in AGENT_IDS},
         "events": [],
     }
@@ -114,6 +119,29 @@ def init_state(force: bool = False) -> dict:
             doc["seq"] = seq + 1
         else:
             _repair(doc)
+        _recompute_derived(doc)
+        return json.loads(json.dumps(doc))
+
+
+def clear_stale_working() -> dict:
+    """Reset any agents stuck in WORKING (e.g. after a hard crash) back to IDLE."""
+    paths.ensure_dirs()
+    ts = now_iso()
+    with locked_json(paths.OFFICE_STATE_FILE, {}) as doc:
+        if not doc:
+            doc.update(_blank_state())
+        _repair(doc)
+        changed = False
+        for aid, ag in doc["agents"].items():
+            if ag.get("status") == AgentStatus.WORKING.value:
+                ag["status"] = AgentStatus.IDLE.value
+                ag["task_summary"] = _blank_agent(aid)["task_summary"]
+                ag["progress_pct"] = None
+                ag["updated_at"] = ts
+                changed = True
+        if changed:
+            doc["seq"] = int(doc.get("seq", 0)) + 1
+            doc["updated_at"] = ts
         _recompute_derived(doc)
         return json.loads(json.dumps(doc))
 

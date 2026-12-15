@@ -291,9 +291,9 @@ export default function Chat() {
   const [drawerTab, setDrawerTab] = useState<'chat' | 'huddles'>('chat')
   const [inputValue, setInputValue] = useState('')
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
-  const [readyToSubmit, setReadyToSubmit] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
 
   const chatMessages = useAppSelector((state) => state.chat.chatMessages)
   const focused = useAppSelector((state) => state.chat.focused)
@@ -307,6 +307,7 @@ export default function Chat() {
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
+      setShowEmojiPicker(false)
       inputRef.current?.blur()
       dispatch(setShowChat(false))
     }
@@ -314,26 +315,42 @@ export default function Chat() {
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!readyToSubmit && !inputValue.trim()) {
-      setReadyToSubmit(true)
-      return
-    }
-    inputRef.current?.blur()
-
     const val = inputValue.trim()
     setInputValue('')
-    if (val) {
-      const game = phaserGame.scene.keys.game as Game
-      game?.network?.addChatMessage(val)
-    }
+    setShowEmojiPicker(false)
+    if (!val) return
+    inputRef.current?.blur()
+
+    const game = phaserGame.scene.keys.game as Game
+    game?.network?.addChatMessage(val)
   }
 
   useEffect(() => {
     if (focused && showChat) {
       setDrawerTab('chat')
+      const game = phaserGame.scene.keys.game as Game
+      game?.disableKeys?.()
       inputRef.current?.focus()
     }
   }, [focused, showChat])
+
+  useEffect(() => {
+    if (!showEmojiPicker) return
+    const onPointerDown = (ev: MouseEvent) => {
+      if (formRef.current && !formRef.current.contains(ev.target as Node)) {
+        setShowEmojiPicker(false)
+      }
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setShowEmojiPicker(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showEmojiPicker])
 
   useEffect(() => {
     if (showChat && drawerTab === 'chat') {
@@ -409,9 +426,9 @@ export default function Chat() {
         {drawerTab === 'chat' ? (
           <>
             <ChatBox>
-              {chatMessages.map(({ messageType, chatMessage }, index) =>
+              {chatMessages.map(({ id, messageType, chatMessage }) =>
                 messageType === MessageType.REGULAR_MESSAGE ? (
-                  <MessageCard key={index}>
+                  <MessageCard key={id}>
                     <div className="author-row">
                       <span
                         className="author"
@@ -424,7 +441,7 @@ export default function Chat() {
                     <p className="body">{chatMessage.content}</p>
                   </MessageCard>
                 ) : (
-                  <MessageCard key={index} $system>
+                  <MessageCard key={id} $system>
                     <p className="notification">
                       <strong>{chatMessage.author}</strong> {chatMessage.content}
                     </p>
@@ -434,7 +451,7 @@ export default function Chat() {
               <div ref={messagesEndRef} />
             </ChatBox>
 
-            <InputWrapper onSubmit={handleSubmit}>
+            <InputWrapper ref={formRef} onSubmit={handleSubmit}>
               {showEmojiPicker && (
                 <EmojiBar>
                   {QUICK_EMOJIS.map((em) => (
@@ -446,7 +463,6 @@ export default function Chat() {
                         setInputValue((prev) => prev + em)
                         setShowEmojiPicker(false)
                         dispatch(setFocused(true))
-                        setReadyToSubmit(true)
                       }}
                     >
                       <span style={{ fontSize: 15 }}>{em}</span>
@@ -464,12 +480,10 @@ export default function Chat() {
                 onFocus={() => {
                   if (!focused) {
                     dispatch(setFocused(true))
-                    setReadyToSubmit(true)
                   }
                 }}
                 onBlur={() => {
                   dispatch(setFocused(false))
-                  setReadyToSubmit(false)
                 }}
               />
               <IconButton

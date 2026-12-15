@@ -85,6 +85,7 @@ export default class Game extends Phaser.Scene {
   private agentComputers = new Map<AgentId, Computer>()
 
   private huddlePlaying = false
+  private huddleParticipants: AgentId[] = []
   private huddleTimers: Phaser.Time.TimerEvent[] = []
   private autoHuddleTimer?: Phaser.Time.TimerEvent
   private prevStatuses = new Map<AgentId, AgentStatusType>()
@@ -156,6 +157,7 @@ export default class Game extends Phaser.Scene {
 
   disableKeys() {
     if (this.input?.keyboard) {
+      this.input.keyboard.resetKeys()
       this.input.keyboard.enabled = false
     }
   }
@@ -309,6 +311,15 @@ export default class Game extends Phaser.Scene {
       loop: true,
       callback: () => this.maybeStartAutoHuddle(),
     })
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      phaserEvents.off(STUDIO_STATE_UPDATED, this.applyOfficeState, this)
+      phaserEvents.off(HUDDLE_STARTED, this.playHuddleChoreography, this)
+      this.huddleTimers.forEach((tm) => tm.remove(false))
+      this.huddleTimers = []
+      this.autoHuddleTimer?.remove(false)
+      this.activities?.interruptAll()
+    })
   }
 
   private clampCameraScroll(cam: Phaser.Cameras.Scene2D.Camera) {
@@ -411,8 +422,17 @@ export default class Game extends Phaser.Scene {
 
     this.huddleTimers.forEach((tm) => tm.remove(false))
     this.huddleTimers = []
+    if (this.huddlePlaying && this.huddleParticipants.length > 0) {
+      this.huddleParticipants.forEach((pid) => {
+        const prevNpc = this.agentMap.get(pid)
+        if (prevNpc?.currentStatus === 'IDLE') {
+          prevNpc.leaveHuddle()
+        }
+      })
+    }
 
     this.huddlePlaying = true
+    this.huddleParticipants = activeParticipants
     this.atmosphere?.setHuddleHalo(huddle.location)
     studioSfx.play('huddle')
     store.dispatch(
@@ -473,14 +493,16 @@ export default class Game extends Phaser.Scene {
       huddle.skills_gained.forEach((sg, idx) => {
         const npc = this.agentMap.get(sg.agent_id)
         if (npc) {
-          this.time.delayedCall(idx * 350, () => {
-            this.atmosphere.spawnLearningToast(
-              npc.x,
-              npc.y,
-              `★ +${sg.xp} XP · ${sg.skill_name} (Lv.${sg.skill_level})`,
-              '#ffd873'
-            )
-          })
+          this.huddleTimers.push(
+            this.time.delayedCall(idx * 350, () => {
+              this.atmosphere.spawnLearningToast(
+                npc.x,
+                npc.y,
+                `★ +${sg.xp} XP · ${sg.skill_name} (Lv.${sg.skill_level})`,
+                '#ffd873'
+              )
+            })
+          )
         }
       })
 
@@ -514,6 +536,7 @@ export default class Game extends Phaser.Scene {
       })
       this.atmosphere?.setHuddleHalo(null)
       this.huddlePlaying = false
+      this.huddleParticipants = []
       store.dispatch(setActiveHuddle(null))
     })
     this.huddleTimers.push(endTimer)
@@ -735,6 +758,7 @@ export default class Game extends Phaser.Scene {
     ) {
       this.lastCelebrationAt = this.time.now
       this.time.delayedCall(350, () => {
+        if (!this.scene?.isActive() || store.getState().studio.officeState.low_power_mode) return
         if (this.activities?.triggerActivity('victory_party', true) && !this.followingAgent) {
           this.panToWorld(826, 520)
         }

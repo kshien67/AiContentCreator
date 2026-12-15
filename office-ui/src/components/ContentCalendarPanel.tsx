@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import styled from 'styled-components'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import TextField from '@mui/material/TextField'
@@ -11,6 +12,36 @@ import CloseIcon from '@mui/icons-material/Close'
 import TodayIcon from '@mui/icons-material/Today'
 
 import { studioSfx } from '../services/StudioSfx'
+import { extractApiError } from '../util'
+
+const CalendarBodyGrid = styled.div`
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 14px;
+
+  @media (max-width: 960px) {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+`
+
+const WeekGridWrap = styled.div`
+  background: var(--studio-bg);
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--studio-border);
+  overflow: auto;
+  min-width: 0;
+`
+
+const WeekGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(7, minmax(100px, 1fr));
+  gap: 8px;
+  align-content: start;
+`
 
 interface CalendarSlotItem {
   item_type: 'output' | 'idea'
@@ -74,6 +105,7 @@ export default function ContentCalendarPanel({
 }) {
   const [calendar, setCalendar] = useState<CalendarViewData | null>(null)
   const [startDate, setStartDate] = useState<string>('')
+  const startDateRef = useRef<string>('')
   const [selectedItem, setSelectedItem] = useState<BacklogItem | null>(null)
   const [slotTime, setSlotTime] = useState('18:30')
   const [seriesDayInput, setSeriesDayInput] = useState('')
@@ -82,25 +114,34 @@ export default function ContentCalendarPanel({
 
   const loadCalendar = useCallback(async (overrideStart?: string) => {
     try {
-      const targetStart = overrideStart !== undefined ? overrideStart : startDate
+      const targetStart = overrideStart !== undefined ? overrideStart : startDateRef.current
       const qs = new URLSearchParams({ days: '14' })
       if (targetStart) qs.set('start_date', targetStart)
       const res = await fetch(`/api/calendar?${qs.toString()}`)
       if (!res.ok) return
       const data: CalendarViewData = await res.json()
       setCalendar(data)
-      if (!startDate) setStartDate(data.start_date)
+      if (!startDateRef.current) {
+        startDateRef.current = data.start_date
+        setStartDate(data.start_date)
+      }
       if (data.default_publish_time) {
         setSlotTime((prev) => prev || data.default_publish_time)
       }
       setSelectedItem((prev) => {
-        if (prev) return prev
+        if (
+          prev &&
+          (data.unscheduled_outputs.some((o) => o.item_id === prev.item_id && o.item_type === prev.item_type) ||
+            data.unscheduled_ideas.some((i) => i.item_id === prev.item_id && i.item_type === prev.item_type))
+        ) {
+          return prev
+        }
         return data.unscheduled_outputs[0] || data.unscheduled_ideas[0] || null
       })
     } catch {
       // ignore offline preview
     }
-  }, [startDate])
+  }, [])
 
   useEffect(() => {
     loadCalendar()
@@ -108,10 +149,20 @@ export default function ContentCalendarPanel({
 
   const assignToDate = async (item: BacklogItem, targetDate: string) => {
     if (busy) return
+    const trimmedDay = seriesDayInput.trim()
+    let parsedDay: number | undefined
+    if (trimmedDay) {
+      const n = Number(trimmedDay)
+      if (!Number.isInteger(n) || n < 1 || n > 999) {
+        onNotice('Error: Day # must be a whole number between 1 and 999.')
+        setDragOverDate(null)
+        return
+      }
+      parsedDay = n
+    }
     setBusy(true)
     studioSfx.play('tap')
     try {
-      const parsedDay = seriesDayInput.trim() ? Number(seriesDayInput.trim()) : undefined
       const res = await fetch('/api/calendar/schedule', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -120,16 +171,17 @@ export default function ContentCalendarPanel({
           item_id: item.item_id,
           date: targetDate,
           time: slotTime || calendar?.default_publish_time || '18:30',
-          series_day: parsedDay && Number.isFinite(parsedDay) ? parsedDay : undefined,
+          series_day: parsedDay,
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not schedule item')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not schedule item'))
       studioSfx.play('saved')
       onNotice(
         `Scheduled ${item.item_type === 'output' ? 'Reel' : 'Idea'} "${item.title}" for ${targetDate} at ${data.slot.time}.`
       )
       setSelectedItem(null)
+      setSeriesDayInput('')
       await loadCalendar()
     } catch (err: any) {
       onNotice(`Error: ${err.message}`)
@@ -148,8 +200,8 @@ export default function ContentCalendarPanel({
         `/api/calendar/schedule/${encodeURIComponent(itemType)}/${encodeURIComponent(itemId)}`,
         { method: 'DELETE' }
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not unschedule item')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Could not unschedule item'))
       onNotice(`Removed ${itemId} from calendar.`)
       await loadCalendar()
     } catch (err: any) {
@@ -160,15 +212,17 @@ export default function ContentCalendarPanel({
   }
 
   const shiftWindow = async (deltaDays: number) => {
-    const base = startDate || calendar?.start_date || calendar?.today
+    const base = startDateRef.current || startDate || calendar?.start_date || calendar?.today
     if (!base) return
     const next = addDaysIso(base, deltaDays)
+    startDateRef.current = next
     setStartDate(next)
     await loadCalendar(next)
   }
 
   const jumpToday = async () => {
     const today = calendar?.today || ''
+    startDateRef.current = today
     setStartDate(today)
     await loadCalendar(today)
   }
@@ -238,15 +292,7 @@ export default function ContentCalendarPanel({
         </div>
       </div>
 
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: '260px 1fr',
-          gap: 14,
-        }}
-      >
+      <CalendarBodyGrid>
         {/* Left: Backlog of Unscheduled Reels & Cooking Ideas */}
         <div
           style={{
@@ -266,7 +312,7 @@ export default function ContentCalendarPanel({
                 Selected: &ldquo;{selectedItem.title}&rdquo; — click or drag onto any day cell to schedule.
               </span>
             ) : (
-              'Select or drag a Reel/Idea onto any day slot to schedule it (syncs to staged_publish.json).'
+              'Select or drag a Reel or idea onto any day slot to schedule it.'
             )}
           </div>
 
@@ -366,19 +412,8 @@ export default function ContentCalendarPanel({
         </div>
 
         {/* Right: 7-Column x 2-Week Posting Grid */}
-        <div
-          style={{
-            background: 'var(--studio-bg)',
-            borderRadius: 12,
-            padding: 12,
-            border: '1px solid var(--studio-border)',
-            overflowY: 'auto',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-            gap: 8,
-            alignContent: 'start',
-          }}
-        >
+        <WeekGridWrap>
+          <WeekGrid>
           {(calendar?.days || []).map((day) => {
             const isDragOver = dragOverDate === day.date
             return (
@@ -446,7 +481,7 @@ export default function ContentCalendarPanel({
                 {day.items.map((slot) => (
                   <div
                     key={`${slot.item_type}-${slot.item_id}`}
-                    draggable={slot.source !== 'published'}
+                    draggable={slot.source !== 'published' && slot.status !== 'published'}
                     onClick={(e) => e.stopPropagation()}
                     onDragStart={(e) => {
                       e.stopPropagation()
@@ -479,7 +514,7 @@ export default function ContentCalendarPanel({
                         {slot.time}
                         {slot.series_day ? ` · Day ${slot.series_day}` : ''}
                       </span>
-                      {slot.source !== 'published' && (
+                      {slot.source !== 'published' && slot.status !== 'published' && (
                         <IconButton
                           size="small"
                           aria-label={`Remove ${slot.item_id} from ${day.date}`}
@@ -502,8 +537,9 @@ export default function ContentCalendarPanel({
               </div>
             )
           })}
-        </div>
-      </div>
+          </WeekGrid>
+        </WeekGridWrap>
+      </CalendarBodyGrid>
     </div>
   )
 }

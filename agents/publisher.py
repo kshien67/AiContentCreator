@@ -297,12 +297,22 @@ Return STRICT JSON only:
 
 
 # ------------------------------------------------------------------ Mandatory Pre-Flight QA Gate
-def run_preflight_qa(project: str, caption: str) -> dict[str, Any]:
+def run_preflight_qa(project: str, caption: Optional[str] = None) -> dict[str, Any]:
     """Validate final_reel.mp4, cover.jpg, and caption before any temporary upload or IG auto-post."""
     safe_project = paths.sanitize_project_name(project)
     out_dir = paths.OUTPUT_DIR / safe_project
     final_mp4 = out_dir / "final_reel.mp4"
     cover_jpg = out_dir / "cover.jpg"
+
+    if caption is None:
+        cap_file = out_dir / "caption.txt"
+        if cap_file.is_file():
+            try:
+                caption = cap_file.read_text(encoding="utf-8").strip()
+            except Exception:
+                caption = ""
+        else:
+            caption = ""
 
     failures: list[str] = []
     probe: dict[str, Any] = {}
@@ -711,6 +721,7 @@ def _record_confirmed_publish(
     edl: EdlDocument,
     qa: dict[str, Any],
     ig_result: dict[str, Any],
+    cover_variant: Optional[str] = None,
 ) -> dict[str, Any]:
     """Increment series_state, mark linked idea published, and log post in analytics_log.json."""
     published_at = now_iso()
@@ -787,6 +798,7 @@ def _record_confirmed_publish(
                 "idea_id": edl.idea_id_used,
                 "source_type": edl.source_type,
                 "hook_type": edl.hook_type,
+                "cover_variant": cover_variant,
                 "duration_sec": round(dur_sec, 2),
                 "avg_cut_sec": round(float(edl.avg_cut_sec), 2),
                 "posted_hour": posted_hour,
@@ -836,7 +848,10 @@ def publish_project(
             project=safe_project,
         )
         if not edl_path.is_file():
-            raise FileNotFoundError(f"Missing EDL: {edl_path}. Run Marcus (director.py) first.")
+            raise FileNotFoundError(
+                f"Missing EDL for project '{safe_project}' (workspace/{safe_project}/edl.json). "
+                f"Run: python -m agents.director {safe_project}"
+            )
 
         edl = EdlDocument.model_validate(json.loads(edl_path.read_text(encoding="utf-8")))
         caption, caption_provider = generate_caption(edl, dry_run=dry_run)
@@ -875,6 +890,15 @@ def publish_project(
                 "qa_error_log": str(qa_log),
                 "caption_path": str(caption_txt),
             }
+
+        # Clear any stale qa_error.log from an earlier failed run once QA passes.
+        (out_dir / "qa_error.log").unlink(missing_ok=True)
+        cover_ab_doc = read_json(out_dir / "cover_ab.json", {}) or {}
+        active_cover_variant = (
+            str(cover_ab_doc.get("active_variant") or "").strip().upper() or None
+            if isinstance(cover_ab_doc, dict)
+            else None
+        )
 
         window_eval = _evaluate_publish_window(immediate=immediate, now=now)
 
@@ -927,7 +951,7 @@ def publish_project(
 
         if window_eval["action"] in {"approval", "defer"}:
             staged_path = out_dir / "staged_publish.json"
-            staged_doc = {
+            staged_doc: dict[str, Any] = {
                 "status": "awaiting_approval" if window_eval["action"] == "approval" else "scheduled",
                 "project": safe_project,
                 "window": window_eval,
@@ -938,6 +962,11 @@ def publish_project(
                 "cover_path": str(cover_jpg),
                 "created_at": now_iso(),
             }
+            if window_eval["action"] == "defer":
+                sched_for = str(window_eval.get("scheduled_for") or "").strip().split()
+                if sched_for:
+                    staged_doc["scheduled_date"] = sched_for[0]
+                    staged_doc["scheduled_time"] = sched_for[1] if len(sched_for) > 1 else window_eval.get("window_time", "18:30")
             write_json(staged_path, staged_doc)
             if window_eval["action"] == "approval":
                 _notify_telegram_alert(
@@ -1006,7 +1035,17 @@ def publish_project(
         finally:
             cleanup_info = cleanup_media_keys(upload_info)
 
-        state_updates = _record_confirmed_publish(safe_project, edl, qa, ig_res)
+        state_updates = _record_confirmed_publish(
+            safe_project, edl, qa, ig_res, cover_variant=active_cover_variant
+        )
+        staged_path = out_dir / "staged_publish.json"
+        if staged_path.is_file():
+            with locked_json(staged_path, {}) as staged_doc:
+                if isinstance(staged_doc, dict):
+                    staged_doc["status"] = "published"
+                    staged_doc["post_id"] = ig_res["post_id"]
+                    staged_doc["instagram_url"] = ig_res["permalink"]
+                    staged_doc["updated_at"] = state_updates["published_at"]
         receipt = {
             "mode": "published",
             "project": safe_project,
@@ -1015,6 +1054,7 @@ def publish_project(
             "creation_id": ig_res["creation_id"],
             "instagram_url": ig_res["permalink"],
             "series_day": state_updates["published_day"],
+            "cover_variant": active_cover_variant,
             "caption_provider": caption_provider,
             "caption_path": str(caption_txt),
             "storage_provider": upload_info["provider"],

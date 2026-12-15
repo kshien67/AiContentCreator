@@ -156,12 +156,22 @@ const CollapsedMapPill = styled.button<{ $visible: boolean }>`
 
 export default function StudioMiniMap() {
   const [open, setOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 960 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   )
   const [actors, setActors] = useState<OverlayWorldActor[]>([])
   const [camRect, setCamRect] = useState({ x: 0, y: 0, w: 960, h: 600 })
   const lastSyncRef = useRef(0)
   const focusedAgentId = useAppSelector((s) => s.user.focusedAgentId)
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 1024) {
+        setOpen(false)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
     return overlayBridge.subscribe((snap) => {
@@ -183,7 +193,7 @@ export default function StudioMiniMap() {
     <MiniMapWrap>
       <RadarCard $open={open} aria-label="Studio floor mini-map" aria-hidden={!open}>
         <RadarHeader>
-          <span>Floor Radar</span>
+          <span>Floor Map</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <SmallActionBtn
               type="button"

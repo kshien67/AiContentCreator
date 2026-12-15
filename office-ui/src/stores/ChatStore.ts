@@ -7,19 +7,30 @@ export enum MessageType {
   REGULAR_MESSAGE,
 }
 
+export interface StoredChatItem {
+  id: number
+  messageType: MessageType
+  chatMessage: IChatMessage
+}
+
+let nextMessageId = 1
+
 export const chatSlice = createSlice({
   name: 'chat',
   initialState: {
     chatMessages: [
       {
+        id: nextMessageId++,
         messageType: MessageType.PLAYER_JOINED,
         chatMessage: {
           createdAt: Date.now(),
           author: 'Simmer & Cut Studio',
-          content: 'is online — walk up to any computer (R), chair (E), or whiteboard (R)!',
+          content:
+            'is online — drag or use WASD to pan, click any agent or prop, or press Enter to chat.',
         },
       },
       {
+        id: nextMessageId++,
         messageType: MessageType.REGULAR_MESSAGE,
         chatMessage: {
           createdAt: Date.now(),
@@ -28,13 +39,14 @@ export const chatSlice = createSlice({
             'Watchlist & hook_library.json ready. Type /discuss, /idea, or /creator anytime!',
         },
       },
-    ] as Array<{ messageType: MessageType; chatMessage: IChatMessage }>,
+    ] as StoredChatItem[],
     focused: false,
     showChat: false,
   },
   reducers: {
     pushChatMessage: (state, action: PayloadAction<IChatMessage>) => {
       state.chatMessages.push({
+        id: nextMessageId++,
         messageType: MessageType.REGULAR_MESSAGE,
         chatMessage: action.payload,
       })
@@ -44,6 +56,7 @@ export const chatSlice = createSlice({
     },
     pushSystemMessage: (state, action: PayloadAction<{ author: string; content: string }>) => {
       state.chatMessages.push({
+        id: nextMessageId++,
         messageType: MessageType.PLAYER_JOINED,
         chatMessage: {
           createdAt: Date.now(),
@@ -51,6 +64,9 @@ export const chatSlice = createSlice({
           content: action.payload.content,
         },
       })
+      if (state.chatMessages.length > 80) {
+        state.chatMessages.shift()
+      }
     },
     setFocused: (state, action: PayloadAction<boolean>) => {
       const game = (window as any).game?.scene?.keys?.game

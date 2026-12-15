@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import styled, { keyframes } from 'styled-components'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
@@ -134,10 +134,12 @@ const ProfileCard = styled.div`
   text-align: center;
   gap: 10px;
   border: 1px solid var(--studio-border);
+  overflow-y: auto;
 
   .sprite-box {
     width: 112px;
     height: 140px;
+    flex-shrink: 0;
     background: #e6dfd2;
     border-radius: 11px;
     display: flex;
@@ -154,6 +156,7 @@ const ProfileCard = styled.div`
 `
 
 const ConsolePane = styled.div`
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -183,6 +186,14 @@ export default function ComputerDialog() {
   const skillsDoc = useAppSelector((state) => state.studio.skillsDoc)
   const activeHuddle = useAppSelector((state) => state.studio.activeHuddle)
   const huddlePending = useAppSelector((state) => state.studio.huddleRequestPending)
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') dispatch(closeComputerDialog())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dispatch])
 
   const bp = AGENT_BLUEPRINTS[selectedId] || AGENT_BLUEPRINTS.elena
   const agState = officeState.agents[bp.id]

@@ -559,7 +559,7 @@ def create_edl(
         )
         clips = media.list_video_clips(inbox_dir)
         if not clips:
-            raise FileNotFoundError(f"No video clips found in {inbox_dir}")
+            raise FileNotFoundError(f"No video clips found in inbox/{project}/")
 
         brief = _parse_brief(inbox_dir / "brief.txt", project)
         series_doc = read_json(paths.SERIES_FILE, {"current_day": 1, "active": True}) or {"current_day": 1, "active": True}

@@ -13,7 +13,7 @@ export default class Whiteboard extends Item {
   }
 
   onOverlapDialog() {
-    this.setDialogBox('Press R to open Studio Intake & Playbook Board')
+    this.setDialogBox('Click to open Studio Intake & Playbook Board')
   }
 
   openDialog() {

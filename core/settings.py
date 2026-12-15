@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 from functools import lru_cache
 from typing import Any
 
@@ -57,11 +58,37 @@ ENV_PREFIX = "SIMMER__"
 def _deep_merge(base: dict, override: dict) -> dict:
     out = copy.deepcopy(base)
     for k, v in (override or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _deep_merge(out[k], v)
-        else:
-            out[k] = v
+        if isinstance(out.get(k), dict):
+            if v is None:
+                continue
+            if isinstance(v, dict):
+                out[k] = _deep_merge(out[k], v)
+                continue
+        out[k] = v
     return out
+
+
+def _coerce_env_value(value: str, existing: Any) -> Any:
+    """Coerce SIMMER__* env var string to match DEFAULTS leaf type when possible."""
+    raw = str(value)
+    if isinstance(existing, bool):
+        low = raw.strip().lower()
+        if low in {"true", "1", "yes", "on"}:
+            return True
+        if low in {"false", "0", "no", "off"}:
+            return False
+        return raw
+    if isinstance(existing, int) and not isinstance(existing, bool):
+        try:
+            return int(raw.strip())
+        except ValueError:
+            return raw
+    if isinstance(existing, float):
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return raw
+    return raw
 
 
 def _apply_env(cfg: dict) -> dict:
@@ -69,10 +96,18 @@ def _apply_env(cfg: dict) -> dict:
         if not key.startswith(ENV_PREFIX):
             continue
         parts = [p.lower() for p in key[len(ENV_PREFIX):].split("__") if p]
-        node = cfg
+        if not parts:
+            continue
+        node: Any = cfg
         for p in parts[:-1]:
-            node = node.setdefault(p, {})
-        node[parts[-1]] = value
+            nxt = node.get(p) if isinstance(node, dict) else None
+            if not isinstance(nxt, dict):
+                nxt = {}
+                if isinstance(node, dict):
+                    node[p] = nxt
+            node = nxt
+        if isinstance(node, dict):
+            node[parts[-1]] = _coerce_env_value(value, node.get(parts[-1]))
     return cfg
 
 
@@ -109,3 +144,22 @@ def require(dotted: str) -> Any:
         env = ENV_PREFIX + dotted.upper().replace(".", "__")
         raise MissingSetting(f"Missing setting '{dotted}'. Set it in config/settings.yaml or env var {env}.")
     return value
+
+
+def redact_secret(text: str) -> str:
+    """Strip configured tokens/keys and query access_token params from log/error strings."""
+    cleaned = str(text or "")
+    cleaned = re.sub(r"(access_token=)[^&\s\"']+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    for key_path in (
+        "gemini.api_key",
+        "instagram.access_token",
+        "storage.r2.secret_access_key",
+        "storage.r2.access_key_id",
+        "storage.supabase.service_key",
+        "telegram.bot_token",
+    ):
+        secret = str(get(key_path, "") or "").strip()
+        if len(secret) >= 6:
+            cleaned = cleaned.replace(secret, "[REDACTED]")
+    return cleaned

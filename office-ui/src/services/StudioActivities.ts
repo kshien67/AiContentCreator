@@ -467,9 +467,15 @@ export default class StudioActivities {
     tag: string,
     participants: AgentNPC[],
     props: Phaser.GameObjects.GameObject[] = [],
-    timers: Phaser.Time.TimerEvent[] = []
-  ): () => void {
+    timers: Phaser.Time.TimerEvent[] = [],
+    onFinish?: () => void
+  ): {
+    finish: () => void
+    isClosed: () => boolean
+    trackTween: (tw: Phaser.Tweens.Tween) => Phaser.Tweens.Tween
+  } {
     let closed = false
+    const tweens: Phaser.Tweens.Tween[] = []
     this.activeCount++
     const finish = () => {
       if (closed) return
@@ -477,14 +483,31 @@ export default class StudioActivities {
       this.activeCount = Math.max(0, this.activeCount - 1)
       this.activeCleanups.delete(finish)
       timers.forEach((t) => t.remove(false))
+      tweens.forEach((tw) => {
+        if (tw) tw.stop()
+      })
       props.forEach((p) => {
-        if (p && p.scene) p.destroy()
+        if (!p) return
+        if (this.scene?.tweens) {
+          this.scene.tweens.killTweensOf(p)
+        }
+        if (p.scene) {
+          p.destroy()
+        }
       })
       participants.forEach((a) => a.releaseActivity(tag))
+      onFinish?.()
     }
     this.activeCleanups.add(finish)
     participants.forEach((a) => a.claimActivity(tag, finish))
-    return finish
+    return {
+      finish,
+      isClosed: () => closed,
+      trackTween: (tw: Phaser.Tweens.Tween) => {
+        tweens.push(tw)
+        return tw
+      },
+    }
   }
 
   private runSnooker(free: AgentNPC[]): boolean {
@@ -492,14 +515,17 @@ export default class StudioActivities {
     const [p1, p2] = free
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('snooker', [p1, p2], props, timers)
-    const fullFinish = () => {
-      finish()
-      this.resetSnookerRack()
-    }
+    const { finish, isClosed, trackTween } = this.registerSession(
+      'snooker',
+      [p1, p2],
+      props,
+      timers,
+      () => this.resetSnookerRack()
+    )
 
     let arrived = 0
     const onBoth = () => {
+      if (isClosed()) return
       arrived++
       if (arrived < 2) return
       this.resetSnookerRack()
@@ -511,113 +537,136 @@ export default class StudioActivities {
       props.push(cue)
 
       // Player 1 cue backswing + break strike into cue ball at (1538, 810)
-      this.scene.tweens.add({
-        targets: cue,
-        x: 1492,
-        duration: 160,
-        ease: 'Quad.easeOut',
-        onComplete: () => {
-          this.scene.tweens.add({
-            targets: cue,
-            x: 1520,
-            duration: 110,
-            ease: 'Cubic.easeIn',
-            onComplete: () => {
-              cue.setAlpha(0)
-              // Cue ball zips into triangle rack
+      trackTween(
+        this.scene.tweens.add({
+          targets: cue,
+          x: 1492,
+          duration: 160,
+          ease: 'Quad.easeOut',
+          onComplete: () => {
+            if (isClosed() || !cue.scene) return
+            trackTween(
               this.scene.tweens.add({
-                targets: balls[0],
-                x: 1574,
-                y: 810,
-                duration: 240,
-                ease: 'Quad.easeIn',
+                targets: cue,
+                x: 1520,
+                duration: 110,
+                ease: 'Cubic.easeIn',
                 onComplete: () => {
-                  ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1576, 804, 'sparkle')
-                  // Cue ball deflects back slightly inside felt
-                  this.scene.tweens.add({
-                    targets: balls[0],
-                    x: 1554,
-                    y: 822,
-                    duration: 380,
-                    ease: 'Cubic.easeOut',
-                  })
-                  // Scatter pack strictly within felt (1520..1616, 784..836) + pocket sinks!
-                  const targets = [
-                    { idx: 1, x: 1614, y: 786, sink: true },   // Top-right corner pocket!
-                    { idx: 2, x: 1598, y: 790, sink: false },
-                    { idx: 3, x: 1614, y: 834, sink: true },   // Bottom-right corner pocket!
-                    { idx: 4, x: 1604, y: 806, sink: false },
-                    { idx: 5, x: 1588, y: 812, sink: false },  // 8-ball stays live on felt
-                    { idx: 6, x: 1566, y: 829, sink: false },
-                  ]
-                  targets.forEach((t, n) => {
-                    const ball = balls[t.idx]
-                    if (!ball) return
+                  if (isClosed() || !cue.scene) return
+                  cue.setAlpha(0)
+                  // Cue ball zips into triangle rack
+                  trackTween(
                     this.scene.tweens.add({
-                      targets: ball,
-                      x: t.x,
-                      y: t.y,
-                      alpha: t.sink ? 0 : 1,
-                      scale: t.sink ? 0.55 : 1,
-                      duration: 360 + n * 45,
-                      ease: 'Cubic.easeOut',
+                      targets: balls[0],
+                      x: 1574,
+                      y: 810,
+                      duration: 240,
+                      ease: 'Quad.easeIn',
                       onComplete: () => {
-                        if (t.sink) {
-                          ;(this.scene as any).atmosphere?.spawnFloatingSymbol(t.x, t.y - 6, 'sparkle')
-                        }
+                        if (isClosed()) return
+                        ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1576, 804, 'sparkle')
+                        // Cue ball deflects back slightly inside felt
+                        trackTween(
+                          this.scene.tweens.add({
+                            targets: balls[0],
+                            x: 1554,
+                            y: 822,
+                            duration: 380,
+                            ease: 'Cubic.easeOut',
+                          })
+                        )
+                        // Scatter pack strictly within felt (1520..1616, 784..836) + pocket sinks!
+                        const targets = [
+                          { idx: 1, x: 1614, y: 786, sink: true },   // Top-right corner pocket!
+                          { idx: 2, x: 1598, y: 790, sink: false },
+                          { idx: 3, x: 1614, y: 834, sink: true },   // Bottom-right corner pocket!
+                          { idx: 4, x: 1604, y: 806, sink: false },
+                          { idx: 5, x: 1588, y: 812, sink: false },  // 8-ball stays live on felt
+                          { idx: 6, x: 1566, y: 829, sink: false },
+                        ]
+                        targets.forEach((t, n) => {
+                          const ball = balls[t.idx]
+                          if (!ball) return
+                          trackTween(
+                            this.scene.tweens.add({
+                              targets: ball,
+                              x: t.x,
+                              y: t.y,
+                              alpha: t.sink ? 0 : 1,
+                              scale: t.sink ? 0.55 : 1,
+                              duration: 360 + n * 45,
+                              ease: 'Cubic.easeOut',
+                              onComplete: () => {
+                                if (!isClosed() && t.sink) {
+                                  ;(this.scene as any).atmosphere?.spawnFloatingSymbol(t.x, t.y - 6, 'sparkle')
+                                }
+                              },
+                            })
+                          )
+                        })
                       },
                     })
-                  })
+                  )
                 },
               })
-            },
-          })
-        },
-      })
+            )
+          },
+        })
+      )
 
       // Player 2 follow-up bank shot to sink the Black 8-ball into top-left pocket!
       timers.push(
         this.scene.time.delayedCall(1850, () => {
+          if (isClosed() || !cue.scene) return
           cue.setPosition(1624, 812).setAlpha(1)
-          this.scene.tweens.add({
-            targets: cue,
-            x: 1636,
-            duration: 160,
-            ease: 'Quad.easeOut',
-            onComplete: () => {
-              this.scene.tweens.add({
-                targets: cue,
-                x: 1606,
-                duration: 110,
-                ease: 'Cubic.easeIn',
-                onComplete: () => {
-                  cue.setAlpha(0)
+          trackTween(
+            this.scene.tweens.add({
+              targets: cue,
+              x: 1636,
+              duration: 160,
+              ease: 'Quad.easeOut',
+              onComplete: () => {
+                if (isClosed() || !cue.scene) return
+                trackTween(
                   this.scene.tweens.add({
-                    targets: balls[5],
-                    x: 1521,
-                    y: 787,
-                    alpha: 0,
-                    scale: 0.5,
-                    duration: 460,
-                    ease: 'Cubic.easeOut',
+                    targets: cue,
+                    x: 1606,
+                    duration: 110,
+                    ease: 'Cubic.easeIn',
                     onComplete: () => {
-                      ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1522, 782, 'sparkle')
-                      p2.playQuickHop()
-                      p2.updateDialogBubble('Clean corner-pocket sink! Rematch?', 2400)
+                      if (isClosed() || !cue.scene) return
+                      cue.setAlpha(0)
+                      trackTween(
+                        this.scene.tweens.add({
+                          targets: balls[5],
+                          x: 1521,
+                          y: 787,
+                          alpha: 0,
+                          scale: 0.5,
+                          duration: 460,
+                          ease: 'Cubic.easeOut',
+                          onComplete: () => {
+                            if (isClosed()) return
+                            ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1522, 782, 'sparkle')
+                            p2.playQuickHop()
+                            p2.updateDialogBubble('Clean corner-pocket sink! Rematch?', 2400)
+                          },
+                        })
+                      )
                     },
                   })
-                },
-              })
-            },
-          })
+                )
+              },
+            })
+          )
         })
       )
-      timers.push(this.scene.time.delayedCall(4700, fullFinish))
+      timers.push(this.scene.time.delayedCall(4700, finish))
     }
 
     p1.walkTo('rec', 1484, 814, `${p1.playerTexture}_idle_right`, onBoth, 185)
     p2.walkTo('rec', 1652, 814, `${p2.playerTexture}_idle_left`, onBoth, 185)
-    timers.push(this.scene.time.delayedCall(22000, fullFinish))
+    timers.push(this.scene.time.delayedCall(22000, finish))
     return true
   }
 
@@ -655,10 +704,11 @@ export default class StudioActivities {
     const [p1, p2] = free
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('badminton', [p1, p2], props, timers)
+    const { finish, isClosed, trackTween } = this.registerSession('badminton', [p1, p2], props, timers)
 
     let arrived = 0
     const onBoth = () => {
+      if (isClosed()) return
       arrived++
       if (arrived < 2) return
       p1.updateDialogBubble('Ready? Smash rally!', 2200)
@@ -674,52 +724,67 @@ export default class StudioActivities {
       props.push(racket1, racket2, shuttle)
 
       const animateRacketSwing = (racket: Phaser.GameObjects.Container, fromLeft: boolean) => {
+        if (isClosed() || !racket.scene) return
         const backAngle = fromLeft ? -56 : 56
         const whipAngle = fromLeft ? 54 : -54
         const restAngle = fromLeft ? -16 : 16
-        this.scene.tweens.add({
-          targets: racket,
-          angle: backAngle,
-          duration: 85,
-          ease: 'Sine.easeOut',
-          onComplete: () => {
-            // Brief bright swing motion arc swoop
-            const swoop = this.scene.add.graphics().setDepth(643)
-            swoop.lineStyle(2, 0xfef9c3, 0.85)
-            if (fromLeft) {
-              swoop.arc(racket.x + 8, racket.y - 12, 16, Phaser.Math.DegToRad(-115), Phaser.Math.DegToRad(-15), false)
-            } else {
-              swoop.arc(racket.x - 8, racket.y - 12, 16, Phaser.Math.DegToRad(195), Phaser.Math.DegToRad(295), false)
-            }
-            swoop.strokePath()
-            this.scene.tweens.add({
-              targets: swoop,
-              alpha: 0,
-              duration: 180,
-              onComplete: () => swoop.destroy(),
-            })
+        trackTween(
+          this.scene.tweens.add({
+            targets: racket,
+            angle: backAngle,
+            duration: 85,
+            ease: 'Sine.easeOut',
+            onComplete: () => {
+              if (isClosed() || !racket.scene) return
+              // Brief bright swing motion arc swoop
+              const swoop = this.scene.add.graphics().setDepth(643)
+              props.push(swoop)
+              swoop.lineStyle(2, 0xfef9c3, 0.85)
+              if (fromLeft) {
+                swoop.arc(racket.x + 8, racket.y - 12, 16, Phaser.Math.DegToRad(-115), Phaser.Math.DegToRad(-15), false)
+              } else {
+                swoop.arc(racket.x - 8, racket.y - 12, 16, Phaser.Math.DegToRad(195), Phaser.Math.DegToRad(295), false)
+              }
+              swoop.strokePath()
+              trackTween(
+                this.scene.tweens.add({
+                  targets: swoop,
+                  alpha: 0,
+                  duration: 180,
+                  onComplete: () => {
+                    if (swoop.scene) swoop.destroy()
+                  },
+                })
+              )
 
-            this.scene.tweens.add({
-              targets: racket,
-              angle: whipAngle,
-              duration: 115,
-              ease: 'Back.easeOut',
-              onComplete: () => {
+              trackTween(
                 this.scene.tweens.add({
                   targets: racket,
-                  angle: restAngle,
-                  duration: 180,
-                  ease: 'Sine.easeInOut',
+                  angle: whipAngle,
+                  duration: 115,
+                  ease: 'Back.easeOut',
+                  onComplete: () => {
+                    if (isClosed() || !racket.scene) return
+                    trackTween(
+                      this.scene.tweens.add({
+                        targets: racket,
+                        angle: restAngle,
+                        duration: 180,
+                        ease: 'Sine.easeInOut',
+                      })
+                    )
+                  },
                 })
-              },
-            })
-          },
-        })
+              )
+            },
+          })
+        )
       }
 
       let rally = 0
       const maxRallies = 8
       const nextShot = () => {
+        if (isClosed() || !shuttle.scene) return
         if (rally >= maxRallies) {
           p2.playQuickHop()
           p2.updateDialogBubble('Point! What a save!', 2300)
@@ -738,23 +803,27 @@ export default class StudioActivities {
         const sy = 524 + (rally % 2 === 0 ? -8 : 10)
         const ey = 524 + (rally % 2 === 0 ? 10 : -6)
 
-        this.scene.tweens.add({
-          targets: { t: 0 },
-          t: 1,
-          duration: 540,
-          ease: 'Sine.easeInOut',
-          onUpdate: (tw) => {
-            const p = tw.getValue()
-            const nx = Phaser.Math.Linear(sx, ex, p)
-            const ny = Phaser.Math.Linear(sy, ey, p) - Math.sin(p * Math.PI) * 58
-            shuttle.setPosition(nx, ny)
-            shuttle.setScale(fromLeft ? 1 : -1, 1)
-          },
-          onComplete: () => {
-            rally++
-            nextShot()
-          },
-        })
+        trackTween(
+          this.scene.tweens.add({
+            targets: { t: 0 },
+            t: 1,
+            duration: 540,
+            ease: 'Sine.easeInOut',
+            onUpdate: (tw) => {
+              if (isClosed() || !shuttle.scene) return
+              const p = tw.getValue()
+              const nx = Phaser.Math.Linear(sx, ex, p)
+              const ny = Phaser.Math.Linear(sy, ey, p) - Math.sin(p * Math.PI) * 58
+              shuttle.setPosition(nx, ny)
+              shuttle.setScale(fromLeft ? 1 : -1, 1)
+            },
+            onComplete: () => {
+              if (isClosed()) return
+              rally++
+              nextShot()
+            },
+          })
+        )
       }
 
       nextShot()
@@ -769,9 +838,10 @@ export default class StudioActivities {
   private runCoffeeBreak(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('coffee_break', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('coffee_break', [agent], props, timers)
 
     agent.walkTo('atrium', 176, 536, `${agent.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       const cup = this.scene.add.rectangle(176, 520, 7, 8, 0xf7f1e5).setDepth(560)
       props.push(cup)
       agent.updateDialogBubble('Fresh oat latte for the edit bay ☕', 2800)
@@ -785,7 +855,7 @@ export default class StudioActivities {
   private runWaterPlants(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('water_plants', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('water_plants', [agent], props, timers)
 
     const plantSpots = [
       { wx: 726, wy: 512, px: 716, py: 470, pose: 'idle_left' },   // Central lounge plant
@@ -795,18 +865,21 @@ export default class StudioActivities {
     const pick = Phaser.Utils.Array.GetRandom(plantSpots)
 
     agent.walkTo('atrium', pick.wx, pick.wy, `${agent.playerTexture}_${pick.pose}`, () => {
+      if (isClosed()) return
       const can = this.scene.add.rectangle(pick.px + 6, pick.py, 10, 7, 0x38bdf8).setDepth(620)
       props.push(can)
       agent.updateDialogBubble('Hydrating the studio greens!', 2600)
       for (let i = 0; i < 4; i++) {
         timers.push(
           this.scene.time.delayedCall(i * 380, () => {
+            if (isClosed()) return
             ;(this.scene as any).atmosphere?.spawnFloatingSymbol(pick.px, pick.py + 8, 'droplet')
           })
         )
       }
       timers.push(
         this.scene.time.delayedCall(1800, () => {
+          if (isClosed()) return
           ;(this.scene as any).atmosphere?.spawnFloatingSymbol(pick.px, pick.py - 12, 'sparkle')
         })
       )
@@ -820,12 +893,13 @@ export default class StudioActivities {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
     const crew = helper ? [victim, helper] : [victim]
-    const finish = this.registerSession('floor_slip', crew, props, timers)
+    const { finish, isClosed, trackTween } = this.registerSession('floor_slip', crew, props, timers)
 
     const puddle = this.scene.add.ellipse(300, 502, 30, 14, 0x60a5fa, 0.72).setDepth(12)
     props.push(puddle)
 
     victim.walkTo('atrium', 300, 502, `${victim.playerTexture}_idle_down`, () => {
+      if (isClosed()) return
       victim.updateDialogBubble('Whoa—slippery floor!!', 2200)
       for (let i = 0; i < 3; i++) {
         ;(this.scene as any).atmosphere?.spawnFloatingSymbol(
@@ -835,6 +909,7 @@ export default class StudioActivities {
         )
       }
       victim.playSlipTumble(() => {
+        if (isClosed()) return
         const cleaner = helper || victim
         const mopStick = this.scene.add
           .rectangle(cleaner.x + 8, cleaner.y + 8, 4, 24, 0xe59b3e)
@@ -845,24 +920,31 @@ export default class StudioActivities {
         props.push(mopStick, mopHead)
 
         const doMop = () => {
+          if (isClosed() || !mopStick.scene || !puddle.scene) return
           cleaner.updateDialogBubble('Quick mop-up—all dry now!', 2400)
           mopStick.setPosition(296, 494)
           mopHead.setPosition(296, 506)
-          this.scene.tweens.add({
-            targets: [mopStick, mopHead],
-            x: '+=16',
-            duration: 240,
-            yoyo: true,
-            repeat: 3,
-          })
+          trackTween(
+            this.scene.tweens.add({
+              targets: [mopStick, mopHead],
+              x: '+=16',
+              duration: 240,
+              yoyo: true,
+              repeat: 3,
+            })
+          )
           ;(this.scene as any).atmosphere?.spawnFloatingSymbol(300, 496, 'droplet')
-          this.scene.tweens.add({
-            targets: puddle,
-            alpha: 0,
-            scale: 0.3,
-            duration: 1400,
-            onComplete: () => timers.push(this.scene.time.delayedCall(600, finish)),
-          })
+          trackTween(
+            this.scene.tweens.add({
+              targets: puddle,
+              alpha: 0,
+              scale: 0.3,
+              duration: 1400,
+              onComplete: () => {
+                if (!isClosed()) timers.push(this.scene.time.delayedCall(600, finish))
+              },
+            })
+          )
         }
 
         if (helper) {
@@ -879,27 +961,33 @@ export default class StudioActivities {
   private runVendingShake(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('vending_shake', [agent], props, timers)
+    const { finish, isClosed, trackTween } = this.registerSession('vending_shake', [agent], props, timers)
 
     agent.walkTo('atrium', 176, 536, `${agent.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       agent.updateDialogBubble('Come on, crisp bag... drop!', 2200)
-      this.scene.tweens.add({
-        targets: agent,
-        x: '+=4',
-        duration: 85,
-        yoyo: true,
-        repeat: 4,
-      })
+      trackTween(
+        this.scene.tweens.add({
+          targets: agent,
+          x: '+=4',
+          duration: 85,
+          yoyo: true,
+          repeat: 4,
+        })
+      )
       timers.push(
         this.scene.time.delayedCall(900, () => {
+          if (isClosed()) return
           const snack = this.scene.add.rectangle(172, 514, 9, 11, 0xf59e0b).setDepth(565)
           props.push(snack)
-          this.scene.tweens.add({
-            targets: snack,
-            y: 526,
-            duration: 280,
-            ease: 'Bounce.easeOut',
-          })
+          trackTween(
+            this.scene.tweens.add({
+              targets: snack,
+              y: 526,
+              duration: 280,
+              ease: 'Bounce.easeOut',
+            })
+          )
           agent.playQuickHop()
           agent.updateDialogBubble('Jackpot! Extra garlic chips!', 2200)
           ;(this.scene as any).atmosphere?.spawnFloatingSymbol(176, 500, 'sparkle')
@@ -916,10 +1004,11 @@ export default class StudioActivities {
     const [p1, p2] = free
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('taste_test', [p1, p2], props, timers)
+    const { finish, isClosed } = this.registerSession('taste_test', [p1, p2], props, timers)
 
     let arrived = 0
     const onBoth = () => {
+      if (isClosed()) return
       arrived++
       if (arrived < 2) return
       const bowl = this.scene.add.circle(1472, 282, 7, 0xfbbf24).setDepth(320)
@@ -928,6 +1017,7 @@ export default class StudioActivities {
       ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1472, 268, 'heart')
       timers.push(
         this.scene.time.delayedCall(1700, () => {
+          if (isClosed()) return
           p2.updateDialogBubble('10/10 sizzle—film this tonight!', 2400)
           ;(this.scene as any).atmosphere?.spawnFloatingSymbol(p2.x, p2.y - 24, 'heart')
         })
@@ -944,32 +1034,36 @@ export default class StudioActivities {
   private runWokFlip(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('wok_flip', [agent], props, timers)
+    const { finish, isClosed, trackTween } = this.registerSession('wok_flip', [agent], props, timers)
 
     agent.walkTo('rec', 1517, 232, `${agent.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       const noodle = this.scene.add.ellipse(1517, 174, 10, 5, 0xfcd34d).setDepth(230)
       props.push(noodle)
       const failFlip = Math.random() < 0.35
       agent.playQuickHop()
       ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1517, 168, 'flame')
-      this.scene.tweens.add({
-        targets: noodle,
-        y: failFlip ? 124 : 142,
-        angle: 360,
-        duration: 420,
-        yoyo: true,
-        ease: 'Quad.easeOut',
-        onComplete: () => {
-          if (failFlip) {
-            ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1517, 170, 'smoke')
-            agent.updateDialogBubble('Whoa—5-second rule! Nobody saw that!', 2800)
-          } else {
-            ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1517, 166, 'sparkle')
-            agent.updateDialogBubble("Chef's kiss wok toss!", 2400)
-          }
-          timers.push(this.scene.time.delayedCall(2600, finish))
-        },
-      })
+      trackTween(
+        this.scene.tweens.add({
+          targets: noodle,
+          y: failFlip ? 124 : 142,
+          angle: 360,
+          duration: 420,
+          yoyo: true,
+          ease: 'Quad.easeOut',
+          onComplete: () => {
+            if (isClosed()) return
+            if (failFlip) {
+              ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1517, 170, 'smoke')
+              agent.updateDialogBubble('Whoa—5-second rule! Nobody saw that!', 2800)
+            } else {
+              ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1517, 166, 'sparkle')
+              agent.updateDialogBubble("Chef's kiss wok toss!", 2400)
+            }
+            timers.push(this.scene.time.delayedCall(2600, finish))
+          },
+        })
+      )
     })
     timers.push(this.scene.time.delayedCall(15000, finish))
     return true
@@ -979,20 +1073,23 @@ export default class StudioActivities {
     const taster = free[0]
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('spicy_ramen', [taster], props, timers)
+    const { finish, isClosed } = this.registerSession('spicy_ramen', [taster], props, timers)
 
     taster.walkTo('rec', 1574, 232, `${taster.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       taster.updateDialogBubble('Extra ghost pepper oil... TOO SPICY!! 🔥', 2600)
       ;(this.scene as any).atmosphere?.spawnFloatingSymbol(taster.x, taster.y - 20, 'flame')
       taster.playQuickHop()
       timers.push(
         this.scene.time.delayedCall(900, () => {
+          if (isClosed()) return
           taster.walkTo(
             'rec',
             1710,
             210,
             `${taster.playerTexture}_idle_right`,
             () => {
+              if (isClosed()) return
               taster.updateDialogBubble('*gulps 3 cups of cold water*', 2200)
               ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1730, 190, 'droplet')
               timers.push(this.scene.time.delayedCall(2200, finish))
@@ -1009,17 +1106,19 @@ export default class StudioActivities {
   private runBurntToast(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('burnt_toast', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('burnt_toast', [agent], props, timers)
 
     for (let i = 0; i < 3; i++) {
       timers.push(
         this.scene.time.delayedCall(i * 420, () => {
+          if (isClosed()) return
           ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1635, 164, 'smoke')
         })
       )
     }
 
     agent.walkTo('rec', 1635, 232, `${agent.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       agent.updateDialogBubble('Who cranked the toaster to 10?!', 2800)
       agent.playQuickHop()
       ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1635, 160, 'smoke')
@@ -1032,9 +1131,10 @@ export default class StudioActivities {
   private runWhiteboardSketch(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('whiteboard_sketch', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('whiteboard_sketch', [agent], props, timers)
 
     agent.walkTo('room', 256, 174, `${agent.playerTexture}_idle_up`, () => {
+      if (isClosed()) return
       agent.updateDialogBubble('Aha! Open on the cheese pull at 0.3s!', 2800)
       ;(this.scene as any).atmosphere?.spawnFloatingSymbol(256, 128, 'lightbulb')
       timers.push(this.scene.time.delayedCall(2800, finish))
@@ -1046,11 +1146,13 @@ export default class StudioActivities {
   private runChairSpin(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('chair_spin', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('chair_spin', [agent], props, timers)
 
     agent.walkTo('room', agent.blueprint.deskSeat.x, agent.blueprint.deskSeat.y, `${agent.playerTexture}_sit_up`, () => {
+      if (isClosed()) return
       agent.updateDialogBubble('Wheee—quick 360° creative reset!', 2200)
       agent.playSwivelSpin(() => {
+        if (isClosed()) return
         ;(this.scene as any).atmosphere?.spawnFloatingSymbol(agent.x, agent.y - 24, 'sparkle')
         timers.push(this.scene.time.delayedCall(1400, finish))
       })
@@ -1062,44 +1164,51 @@ export default class StudioActivities {
   private runPaperHoops(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('paper_hoops', [agent], props, timers)
+    const { finish, isClosed, trackTween } = this.registerSession('paper_hoops', [agent], props, timers)
 
     agent.walkTo('rec', 1620, 780, `${agent.playerTexture}_idle_right`, () => {
+      if (isClosed()) return
       const ball = this.scene.add.circle(agent.x + 8, agent.y - 12, 3.5, 0xfefefe).setDepth(820)
       props.push(ball)
       this.cat?.walkToPoint(1686, 804, 110)
 
       const swish = Math.random() < 0.7
       agent.playQuickHop()
-      this.scene.tweens.add({
-        targets: { t: 0 },
-        t: 1,
-        duration: 620,
-        ease: 'Quad.easeOut',
-        onUpdate: (tw) => {
-          const p = tw.getValue()
-          const bx = Phaser.Math.Linear(agent.x + 8, 1708, p)
-          const by = Phaser.Math.Linear(agent.y - 12, 770, p) - Math.sin(p * Math.PI) * 52
-          ball.setPosition(bx, by)
-        },
-        onComplete: () => {
-          if (swish) {
-            agent.updateDialogBubble('Fadeaway swish!! 🏀', 2300)
-            ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1708, 758, 'sparkle')
-            ball.setAlpha(0)
-          } else {
-            agent.updateDialogBubble('Rim out—Mochi gets the rebound!', 2300)
-            this.scene.tweens.add({
-              targets: ball,
-              x: 1684,
-              y: 802,
-              duration: 280,
-              ease: 'Bounce.easeOut',
-            })
-          }
-          timers.push(this.scene.time.delayedCall(2200, finish))
-        },
-      })
+      trackTween(
+        this.scene.tweens.add({
+          targets: { t: 0 },
+          t: 1,
+          duration: 620,
+          ease: 'Quad.easeOut',
+          onUpdate: (tw) => {
+            if (isClosed() || !ball.scene) return
+            const p = tw.getValue()
+            const bx = Phaser.Math.Linear(agent.x + 8, 1708, p)
+            const by = Phaser.Math.Linear(agent.y - 12, 770, p) - Math.sin(p * Math.PI) * 52
+            ball.setPosition(bx, by)
+          },
+          onComplete: () => {
+            if (isClosed() || !ball.scene) return
+            if (swish) {
+              agent.updateDialogBubble('Fadeaway swish!! 🏀', 2300)
+              ;(this.scene as any).atmosphere?.spawnFloatingSymbol(1708, 758, 'sparkle')
+              ball.setAlpha(0)
+            } else {
+              agent.updateDialogBubble('Rim out—Mochi gets the rebound!', 2300)
+              trackTween(
+                this.scene.tweens.add({
+                  targets: ball,
+                  x: 1684,
+                  y: 802,
+                  duration: 280,
+                  ease: 'Bounce.easeOut',
+                })
+              )
+            }
+            timers.push(this.scene.time.delayedCall(2200, finish))
+          },
+        })
+      )
     })
     timers.push(this.scene.time.delayedCall(15000, finish))
     return true
@@ -1108,13 +1217,15 @@ export default class StudioActivities {
   private runSofaNap(agent: AgentNPC): boolean {
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('sofa_nap', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('sofa_nap', [agent], props, timers)
 
     agent.walkTo('atrium', 816, 456, `${agent.playerTexture}_sit_down`, () => {
+      if (isClosed()) return
       agent.updateDialogBubble('Quick power nap before next render... Zzz', 2600)
       for (let i = 0; i < 3; i++) {
         timers.push(
           this.scene.time.delayedCall(i * 950, () => {
+            if (isClosed()) return
             ;(this.scene as any).atmosphere?.spawnFloatingSymbol(agent.x + 8, agent.y - 26, 'zzz')
           })
         )
@@ -1129,11 +1240,12 @@ export default class StudioActivities {
     if (!this.cat) return false
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('pet_mochi', [agent], props, timers)
+    const { finish, isClosed } = this.registerSession('pet_mochi', [agent], props, timers)
 
     const gx = Math.min(1760, Math.max(128, this.cat.x + 28))
     const gy = Math.min(960, Math.max(128, this.cat.y + 8))
     agent.walkTo('atrium', gx, gy, `${agent.playerTexture}_idle_left`, () => {
+      if (isClosed()) return
       agent.playQuickHop()
       agent.updateDialogBubble('Who is the best studio sous-cat? Mochi! ♥', 2500)
       this.cat?.reactHappy('Purrrr~ ♥')
@@ -1161,11 +1273,13 @@ export default class StudioActivities {
     if (crew.length === 0) return false
     const props: Phaser.GameObjects.GameObject[] = []
     const timers: Phaser.Time.TimerEvent[] = []
-    const finish = this.registerSession('victory_party', crew, props, timers)
-    const endParty = () => {
-      this.cat?.stopDanceParty()
-      finish()
-    }
+    const { finish, isClosed, trackTween } = this.registerSession(
+      'victory_party',
+      crew,
+      props,
+      timers,
+      () => this.cat?.stopDanceParty()
+    )
 
     // Mochi bounds to the Atrium dance circle right away
     this.cat?.startDanceParty(826, 526, 7600)
@@ -1181,7 +1295,7 @@ export default class StudioActivities {
     let started = false
     let arrived = 0
     const beginCelebration = () => {
-      if (started) return
+      if (started || isClosed()) return
       started = true
       const atm = (this.scene as any).atmosphere
 
@@ -1192,10 +1306,11 @@ export default class StudioActivities {
       atm?.spawnChampagnePop(878, 496)
       this.cat?.startDanceParty(826, 526, 6800)
 
-      // Pixel-art champagne bottles held by lead teammates
-      crew.slice(0, 2).forEach((lead, idx) => {
-        const bx = idx === 0 ? lead.x + 8 : lead.x - 8
-        const by = lead.y - 6
+      // Pixel-art champagne bottles anchored at lead party spots
+      crew.slice(0, 2).forEach((_lead, idx) => {
+        const spot = partySpots[idx % partySpots.length]
+        const bx = idx === 0 ? spot.x + 8 : spot.x - 8
+        const by = spot.y - 6
         const bottle = this.scene.add.container(bx, by).setDepth(642)
         const bg = this.scene.add.graphics()
         bg.fillStyle(0x166534, 1)
@@ -1206,18 +1321,20 @@ export default class StudioActivities {
         bg.fillRect(-1.5, -2, 3, 4) // cream label
         bottle.add(bg)
         props.push(bottle)
-        this.scene.tweens.add({
-          targets: bottle,
-          angle: idx === 0 ? 18 : -18,
-          y: by - 4,
-          duration: 240,
-          yoyo: true,
-          repeat: 3,
-          ease: 'Sine.easeInOut',
-        })
+        trackTween(
+          this.scene.tweens.add({
+            targets: bottle,
+            angle: idx === 0 ? 18 : -18,
+            y: by - 4,
+            duration: 240,
+            yoyo: true,
+            repeat: 3,
+            ease: 'Sine.easeInOut',
+          })
+        )
       })
 
-      // Champagne flutes & cheers toast for every participant!
+      // Champagne flutes & cheers toast at each participant's party spot
       const toastLines = [
         'Pop the champagne! Reel shipped! 🥂',
         'QA PASSED — cheers studio crew!',
@@ -1226,20 +1343,24 @@ export default class StudioActivities {
         'Another viral recipe in the bag!',
       ]
       crew.forEach((ag, idx) => {
-        const flute = this.createChampagneFlute(ag.x + (idx % 2 === 0 ? 9 : -9), ag.y - 4)
+        const spot = partySpots[idx % partySpots.length]
+        const flute = this.createChampagneFlute(spot.x + (idx % 2 === 0 ? 9 : -9), spot.y - 4)
         props.push(flute)
-        this.scene.tweens.add({
-          targets: flute,
-          y: flute.y - 8,
-          angle: idx % 2 === 0 ? 16 : -16,
-          delay: idx * 70,
-          duration: 260,
-          yoyo: true,
-          repeat: 4,
-          ease: 'Sine.easeInOut',
-        })
+        trackTween(
+          this.scene.tweens.add({
+            targets: flute,
+            y: flute.y - 8,
+            angle: idx % 2 === 0 ? 16 : -16,
+            delay: idx * 70,
+            duration: 260,
+            yoyo: true,
+            repeat: 4,
+            ease: 'Sine.easeInOut',
+          })
+        )
         timers.push(
           this.scene.time.delayedCall(idx * 260, () => {
+            if (isClosed()) return
             ag.playQuickHop()
             ag.updateDialogBubble(toastLines[idx % toastLines.length], 2800)
             atm?.spawnFloatingSymbol(ag.x, ag.y - 26, idx % 2 === 0 ? 'toast' : 'sparkle')
@@ -1250,6 +1371,7 @@ export default class StudioActivities {
       // Wave 2 Confetti Cannon & extra hops!
       timers.push(
         this.scene.time.delayedCall(1900, () => {
+          if (isClosed()) return
           atm?.spawnConfettiCannon(826, 512, 48)
           atm?.spawnChampagnePop(826, 488)
           crew.forEach((ag, idx) => {
@@ -1259,7 +1381,7 @@ export default class StudioActivities {
         })
       )
 
-      timers.push(this.scene.time.delayedCall(6200, endParty))
+      timers.push(this.scene.time.delayedCall(6200, finish))
     }
 
     crew.forEach((ag, idx) => {
@@ -1270,8 +1392,9 @@ export default class StudioActivities {
         spot.y,
         `${ag.playerTexture}_idle_${spot.pose}`,
         () => {
+          if (isClosed()) return
           arrived++
-          if (arrived >= Math.min(2, crew.length)) {
+          if (arrived >= crew.length) {
             beginCelebration()
           }
         },
@@ -1281,7 +1404,7 @@ export default class StudioActivities {
 
     // Safety fallback so celebration starts even if one teammate had a longer walk
     timers.push(this.scene.time.delayedCall(3400, beginCelebration))
-    timers.push(this.scene.time.delayedCall(16000, endParty))
+    timers.push(this.scene.time.delayedCall(16000, finish))
     return true
   }
 }

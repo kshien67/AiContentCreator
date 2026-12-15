@@ -103,7 +103,7 @@ export default class Background extends Phaser.Scene {
         .setVelocity(velocity, 0)
     }
 
-    this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
+    const onResize = (gameSize: Phaser.Structs.Size) => {
       const w = gameSize.width
       const h = gameSize.height
       if (this.backdropDay?.active) {
@@ -121,6 +121,10 @@ export default class Background extends Phaser.Scene {
         const ss = Math.max(w / this.sunMoon.width, h / this.sunMoon.height)
         this.sunMoon.setPosition(w / 2, h / 2).setScale(ss)
       }
+    }
+    this.scale.on('resize', onResize)
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off('resize', onResize)
     })
 
     this.setMode(this.currentMode, true)

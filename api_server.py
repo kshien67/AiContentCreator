@@ -88,7 +88,7 @@ class CoverVariantIn(BaseModel):
 
 
 class CaptionUpdateIn(BaseModel):
-    caption: str = Field(..., min_length=1, max_length=2200)
+    caption: str = Field(..., min_length=1, max_length=2199)
 
 
 class EdlCutPatchIn(BaseModel):
@@ -139,6 +139,7 @@ class AgentStatusIn(BaseModel):
 
 _scan_lock = asyncio.Lock()
 _pipeline_lock = asyncio.Lock()
+_bg_tasks: set[asyncio.Task] = set()
 _log = logging.getLogger("simmer.api")
 
 
@@ -274,14 +275,16 @@ def get_agent_skills() -> dict:
 @app.post("/api/huddle")
 def trigger_agent_huddle(body: Optional[HuddleIn] = None) -> dict:
     req = body or HuddleIn()
+    normalized_participants: Optional[list[str]] = None
     if req.participants is not None:
-        unknown = [p for p in req.participants if p not in state_manager.AGENT_IDS]
+        normalized_participants = [str(p).strip().lower() for p in req.participants]
+        unknown = [p for p in normalized_participants if p not in state_manager.AGENT_IDS]
         if unknown:
             raise HTTPException(status_code=400, detail=f"Unknown huddle participants: {unknown}")
     try:
         record = studio_discussions.run_huddle(
             topic=req.topic,
-            participants=req.participants,
+            participants=normalized_participants,
             location=req.location,
         )
     except ValueError as exc:
@@ -306,11 +309,14 @@ async def trigger_elena_scan(body: Optional[ScanIn] = None) -> dict:
     if _scan_lock.locked():
         raise HTTPException(status_code=409, detail="Elena scan is already in progress.")
     async with _scan_lock:
-        result = await asyncio.to_thread(
-            researcher.run_scan,
-            dry_run=req.dry_run,
-            include_retrospective=req.include_retrospective,
-        )
+        try:
+            result = await asyncio.to_thread(
+                researcher.run_scan,
+                dry_run=req.dry_run,
+                include_retrospective=req.include_retrospective,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
     return {
         "scan": result,
         "state": state_manager.get_state(),
@@ -361,7 +367,14 @@ async def run_production_pipeline(body: PipelineRunIn) -> dict:
                 if _pipeline_lock.locked():
                     _pipeline_lock.release()
 
-        asyncio.create_task(_bg_runner())
+        try:
+            task = asyncio.create_task(_bg_runner())
+        except Exception:
+            if _pipeline_lock.locked():
+                _pipeline_lock.release()
+            raise
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
         return {
             "ok": True,
             "accepted": True,
@@ -371,13 +384,20 @@ async def run_production_pipeline(body: PipelineRunIn) -> dict:
         }
 
     async with _pipeline_lock:
-        result = await asyncio.to_thread(
-            orchestrator.run_project_pipeline,
-            safe_project,
-            dry_run=body.dry_run,
-            use_whisper=body.use_whisper,
-            immediate=body.immediate,
-        )
+        try:
+            result = await asyncio.to_thread(
+                orchestrator.run_project_pipeline,
+                safe_project,
+                dry_run=body.dry_run,
+                use_whisper=body.use_whisper,
+                immediate=body.immediate,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
     return {
         "ok": bool(result.get("ok")),
         "pipeline": result,
@@ -417,16 +437,19 @@ async def approve_output_publish(project: str, body: Optional[ApprovePublishIn] 
     if _pipeline_lock.locked():
         raise HTTPException(status_code=409, detail="A pipeline or publish task is already running.")
 
-    async with _pipeline_lock:
-        try:
-            result = await asyncio.to_thread(
-                publisher.publish_project,
+    def _run_approve() -> dict:
+        with paths.project_lock(safe_project):
+            return publisher.publish_project(
                 safe_project,
                 dry_run=req.dry_run,
                 immediate=req.immediate,
             )
+
+    async with _pipeline_lock:
+        try:
+            result = await asyncio.to_thread(_run_approve)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=publisher._redact_secret(str(exc))) from exc
+            raise HTTPException(status_code=400, detail=settings.redact_secret(str(exc))) from exc
 
     return {
         "ok": bool(result.get("ok")),
@@ -490,18 +513,30 @@ async def rerender_output_project(project: str, body: Optional[RerenderIn] = Non
         raise HTTPException(status_code=409, detail="A pipeline render is already in progress.")
 
     def _run_rerender() -> tuple[dict, dict, Optional[dict]]:
-        ed_res = editor.render_reel(
-            safe_project,
-            dry_run=req.dry_run,
-            use_whisper=req.use_whisper,
-            audio_mode=req.audio_mode,
-            caption_style=req.caption_style,
-        )
-        chloe_res = thumbnailer.create_cover(safe_project, dry_run=req.dry_run)
-        qa_res = None
-        if not req.dry_run and (paths.OUTPUT_DIR / safe_project / "final_reel.mp4").is_file():
-            qa_res = publisher.run_preflight_qa(safe_project)
-        return ed_res, chloe_res, qa_res
+        with paths.project_lock(safe_project):
+            ed_res = editor.render_reel(
+                safe_project,
+                dry_run=req.dry_run,
+                use_whisper=req.use_whisper,
+                audio_mode=req.audio_mode,
+                caption_style=req.caption_style,
+            )
+            chloe_res = thumbnailer.create_cover(safe_project, dry_run=req.dry_run)
+            qa_res = None
+            out_dir = paths.OUTPUT_DIR / safe_project
+            if not req.dry_run and (out_dir / "final_reel.mp4").is_file():
+                cap_path = out_dir / "caption.txt"
+                cap_text = cap_path.read_text(encoding="utf-8").strip() if cap_path.is_file() else ""
+                if not cap_text:
+                    edl_obj = publisher.EdlDocument.model_validate(
+                        read_json(ws_dir / "edl.json", {}) or {}
+                    )
+                    cap_text, _ = publisher.generate_caption(edl_obj, dry_run=False)
+                    cap_path.write_text(cap_text + "\n", encoding="utf-8")
+                qa_res = publisher.run_preflight_qa(safe_project, cap_text)
+                if qa_res.get("passed"):
+                    (out_dir / "qa_error.log").unlink(missing_ok=True)
+            return ed_res, chloe_res, qa_res
 
     async with _pipeline_lock:
         try:
@@ -509,7 +544,7 @@ async def rerender_output_project(project: str, body: Optional[RerenderIn] = Non
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=publisher._redact_secret(str(exc))) from exc
+            raise HTTPException(status_code=400, detail=settings.redact_secret(str(exc))) from exc
 
     return {
         "ok": True,
@@ -566,11 +601,14 @@ async def trigger_daily_sync(body: Optional[DailySyncIn] = None) -> dict:
     if _scan_lock.locked():
         raise HTTPException(status_code=409, detail="Elena scan or daily sync is already in progress.")
     async with _scan_lock:
-        result = await asyncio.to_thread(
-            orchestrator.run_daily_sync,
-            dry_run=req.dry_run,
-            non_interactive=True,
-        )
+        try:
+            result = await asyncio.to_thread(
+                orchestrator.run_daily_sync,
+                dry_run=req.dry_run,
+                non_interactive=True,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
     return {
         "sync": result,
         "state": state_manager.get_state(),
@@ -609,6 +647,7 @@ def main() -> None:
     host = settings.get("office.api_host", "127.0.0.1")
     port = int(settings.get("office.api_port", 8765))
     state_manager.init_state(force=False)
+    state_manager.clear_stale_working()
     uvicorn.run("api_server:app", host=host, port=port, reload=False)
 
 

@@ -151,17 +151,17 @@ def format_daily_learning_report(
     lines = [
         "📊 DAILY SOCIAL MEDIA & LEARNING REPORT",
         "──────────────────────────────",
-        f"24h IG: Views {m24.get('views', 0):,} | Reach {m24.get('reach', 0):,} | "
-        f"Saves {m24.get('saved', 0):,} | Shares {m24.get('shares', 0):,} | "
-        f"Avg Watch {m24.get('avg_watch_time', 0):.1f}s",
-        f"7d  IG: Views {m7.get('views', 0):,} | Reach {m7.get('reach', 0):,} | "
-        f"Saves {m7.get('saved', 0):,} | Shares {m7.get('shares', 0):,}",
+        f"24h IG: Views {int(m24.get('views') or 0):,} | Reach {int(m24.get('reach') or 0):,} | "
+        f"Saves {int(m24.get('saved') or 0):,} | Shares {int(m24.get('shares') or 0):,} | "
+        f"Avg Watch {float(m24.get('avg_watch_time') or 0):.1f}s",
+        f"7d  IG: Views {int(m7.get('views') or 0):,} | Reach {int(m7.get('reach') or 0):,} | "
+        f"Saves {int(m7.get('saved') or 0):,} | Shares {int(m7.get('shares') or 0):,}",
     ]
 
     if top_reel:
         lines.append(
             f"🏆 Top Reel: {top_reel.get('title') or top_reel.get('post_id')} "
-            f"(Score: {top_reel.get('composite_score', 0):.3f})"
+            f"(Score: {float(top_reel.get('composite_score') or 0):.3f})"
         )
 
     updates: list[str] = []
@@ -283,6 +283,7 @@ class StatusBoardSync:
                 except Exception as exc:
                     err = str(exc).lower()
                     if "message is not modified" in err:
+                        self._last_text = text
                         return False
                     # If the previous board message was deleted, post a fresh one
                     msg = await self.bot.send_message(chat_id=self.chat_id, text=text)
@@ -339,9 +340,9 @@ async def send_work_completion_report(
     cp = Path(cover_path)
     if cp.is_file():
         with cp.open("rb") as fh:
-            await client.send_photo(chat_id=cid, photo=fh, caption=caption)
+            await client.send_photo(chat_id=cid, photo=fh, caption=_clamp_telegram_text(caption, max_len=1024))
     else:
-        await client.send_message(chat_id=cid, text=caption)
+        await client.send_message(chat_id=cid, text=_clamp_telegram_text(caption))
     return True
 
 
@@ -432,7 +433,10 @@ class StudioTelegramHandlers:
         if not is_authorized_chat(cid):
             msg = getattr(update, "effective_message", None)
             if msg:
-                await msg.reply_text("Unauthorized chat. Set your numeric CHAT_ID in config/settings.yaml.")
+                await msg.reply_text(
+                    "Unauthorized chat. Set your numeric telegram.chat_id in config/settings.yaml "
+                    "(or env SIMMER__TELEGRAM__CHAT_ID)."
+                )
             return False
         return True
 
@@ -472,10 +476,11 @@ class StudioTelegramHandlers:
             return
         verb = "Added" if created else "Updated & reactivated"
         note_line = f"\nNote: {entry['focus_note']}" if entry.get("focus_note") else ""
+        sync_time = str(settings.get("studio.daily_sync_time", "09:00") or "09:00")
         await update.effective_message.reply_text(
             f"✅ {verb} reference creator {entry['id']} ({entry['platform']})\n"
             f"Target: {entry['handle_or_url']}{note_line}\n"
-            "Run /scan now or wait for the 09:00 daily sync."
+            f"Run /scan now or wait for the {sync_time} daily sync."
         )
 
     async def cmd_idea(self, update: Any, context: Any) -> None:
@@ -502,8 +507,9 @@ class StudioTelegramHandlers:
                 dry_run=self.dry_run_scans,
             )
         except Exception as exc:
-            log.warning("Elena blueprint failed for %s: %s", entry["id"], exc)
-            bp_err = f"\n⚠️ Blueprint deferred: {exc}"
+            safe_err = settings.redact_secret(str(exc))
+            log.warning("Elena blueprint failed for %s: %s", entry["id"], safe_err)
+            bp_err = f"\n⚠️ Blueprint deferred: {safe_err}"
         hook_preview = f"\n🪝 Hook Blueprint: {bp['hook_text']}" if bp else ""
         payoff = (
             f"\n🎥 0–2s Shot: {bp['opening_payoff_shot']['direction']}"
@@ -565,10 +571,15 @@ class StudioTelegramHandlers:
 
         ser = get_or_update_series(day_number=day_num, goal=goal)
         action = "Updated" if (day_num is not None or goal is not None) else "Active"
+        tpl_raw = str(ser.get("title_template") or "Day {day_num} cooking a meal to get my girl {goal}")
+        goal_text = str(ser.get("goal") or "").strip()
+        preview = tpl_raw.replace("{day_num}", str(ser["current_day"])).replace(
+            "{goal}", goal_text or "(your goal)"
+        )
         await update.effective_message.reply_text(
             f"📺 {action} Series: Day {ser['current_day']}\n"
-            f"Goal: {ser.get('goal') or '(not set yet)'}\n"
-            f"Template: {ser.get('title_template')}"
+            f"Goal: {goal_text or '(not set yet)'}\n"
+            f"Title preview: {preview}"
         )
 
     async def cmd_scan(self, update: Any, context: Any) -> None:
@@ -582,7 +593,8 @@ class StudioTelegramHandlers:
             try:
                 res = await asyncio.to_thread(researcher.run_scan, dry_run=self.dry_run_scans)
             except Exception as exc:
-                await update.effective_message.reply_text(f"🔴 Elena scan failed: {exc}")
+                safe_err = settings.redact_secret(str(exc))
+                await update.effective_message.reply_text(_clamp_telegram_text(f"🔴 Elena scan failed: {safe_err}"))
                 return
             if self.board_sync:
                 await self.board_sync.sync_state(state_manager.get_state(), force=True)

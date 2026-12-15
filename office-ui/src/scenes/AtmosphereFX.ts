@@ -239,7 +239,7 @@ export default class AtmosphereFX {
       .setDepth(4900)
       .setAlpha(0.32)
 
-    this.scene.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
+    const onResize = (gameSize: Phaser.Structs.Size) => {
       if (this.vignette && this.vignette.active) {
         this.vignette.setPosition(gameSize.width * 0.5, gameSize.height * 0.5)
         this.vignette.setDisplaySize(gameSize.width, gameSize.height)
@@ -248,6 +248,10 @@ export default class AtmosphereFX {
         this.nightShade.setPosition(gameSize.width * 0.5, gameSize.height * 0.5)
         this.nightShade.setSize(gameSize.width, gameSize.height)
       }
+    }
+    this.scene.scale.on('resize', onResize)
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scene.scale.off('resize', onResize)
     })
   }
 
@@ -511,6 +515,7 @@ export default class AtmosphereFX {
         duration: 580,
         ease: 'Cubic.easeOut',
         onUpdate: (tw) => {
+          if (!spark.scene) return
           const p = tw.getValue()
           const u = 1 - p
           const px = u * u * fromX + 2 * u * p * midX + p * p * toX
@@ -518,7 +523,9 @@ export default class AtmosphereFX {
           spark.setPosition(px, py)
           spark.setAlpha(Math.sin(p * Math.PI) * (0.95 - i * 0.08))
         },
-        onComplete: () => spark.destroy(),
+        onComplete: () => {
+          if (spark.scene) spark.destroy()
+        },
       })
     }
   }
@@ -544,7 +551,9 @@ export default class AtmosphereFX {
         alpha: 0,
         duration: 440,
         ease: 'Cubic.easeOut',
-        onComplete: () => spark.destroy(),
+        onComplete: () => {
+          if (spark.scene) spark.destroy()
+        },
       })
     }
   }
@@ -564,7 +573,9 @@ export default class AtmosphereFX {
       alpha: 0,
       duration: 460,
       ease: 'Cubic.easeOut',
-      onComplete: () => ring.destroy(),
+      onComplete: () => {
+        if (ring.scene) ring.destroy()
+      },
     })
   }
 
@@ -604,7 +615,9 @@ export default class AtmosphereFX {
       scale: 1.15,
       duration: 850,
       ease: 'Cubic.easeOut',
-      onComplete: () => label.destroy(),
+      onComplete: () => {
+        if (label.scene) label.destroy()
+      },
     })
   }
 
@@ -624,7 +637,9 @@ export default class AtmosphereFX {
       alpha: 0,
       duration: 340,
       ease: 'Cubic.easeOut',
-      onComplete: () => puff.destroy(),
+      onComplete: () => {
+        if (puff.scene) puff.destroy()
+      },
     })
   }
 
@@ -660,6 +675,7 @@ export default class AtmosphereFX {
         duration: dur,
         ease: 'Linear',
         onUpdate: (tw) => {
+          if (!piece.scene) return
           const sec = tw.getValue()
           const px = originX + vx * sec + Math.sin(sec * flutterFreq + i) * flutterAmp
           const py = originY + vy * sec + 0.5 * gravity * sec * sec
@@ -669,7 +685,9 @@ export default class AtmosphereFX {
           const fade = sec > (dur / 1000) * 0.72 ? 1 - (sec - (dur / 1000) * 0.72) / ((dur / 1000) * 0.28) : 1
           piece.setAlpha(Phaser.Math.Clamp(fade, 0, 1))
         },
-        onComplete: () => piece.destroy(),
+        onComplete: () => {
+          if (piece.scene) piece.destroy()
+        },
       })
     }
   }
@@ -685,12 +703,15 @@ export default class AtmosphereFX {
       duration: 720,
       ease: 'Linear',
       onUpdate: (tw) => {
+        if (!cork.scene) return
         const p = tw.getValue()
         cork.setPosition(x + dir * p * 26, y - 6 - Math.sin(p * Math.PI) * 58 + p * 18)
         cork.setAngle(p * dir * 480)
         cork.setAlpha(p > 0.75 ? 1 - (p - 0.75) * 4 : 1)
       },
-      onComplete: () => cork.destroy(),
+      onComplete: () => {
+        if (cork.scene) cork.destroy()
+      },
     })
 
     for (let i = 0; i < 11; i++) {
@@ -705,11 +726,14 @@ export default class AtmosphereFX {
         duration: 560,
         ease: 'Cubic.easeOut',
         onUpdate: (tw) => {
+          if (!foam.scene) return
           const p = tw.getValue()
           foam.setPosition(x + spreadX * p, y - 8 - Math.sin(p * Math.PI * 0.85) * peakY + p * 12)
           foam.setAlpha(1 - p)
         },
-        onComplete: () => foam.destroy(),
+        onComplete: () => {
+          if (foam.scene) foam.destroy()
+        },
       })
     }
   }

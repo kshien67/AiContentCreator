@@ -9,10 +9,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import ValidationError
 
 from core import intake, media, paths, settings, skill_loader
-from core.jsonstore import now_iso, read_json, write_json
+from core.jsonstore import atomic_replace, locked_json, now_iso, read_json, write_json
 from core.schemas import EdlDocument
 
 ALLOWED_OUTPUT_MEDIA: dict[str, str] = {
@@ -147,6 +148,7 @@ def list_output_projects() -> list[dict[str, Any]]:
             staged=staged,
         )
 
+        active_var = str(cover_ab.get("active_variant") or "").strip().upper()
         items.append(
             {
                 "project": proj,
@@ -173,7 +175,11 @@ def list_output_projects() -> list[dict[str, Any]]:
                 "cover_ab": cover_ab or None,
                 "reel_url": f"/api/outputs/{proj}/media/final_reel.mp4" if has_reel else None,
                 "cover_url": f"/api/outputs/{proj}/media/cover.jpg" if has_cover else None,
-                "cover_a_url": f"/api/outputs/{proj}/media/cover_a.jpg" if cover_a_path.is_file() else (f"/api/outputs/{proj}/media/cover.jpg" if has_cover else None),
+                "cover_a_url": (
+                    f"/api/outputs/{proj}/media/cover_a.jpg"
+                    if cover_a_path.is_file()
+                    else (f"/api/outputs/{proj}/media/cover.jpg" if (has_cover and active_var != "B") else None)
+                ),
                 "cover_b_url": f"/api/outputs/{proj}/media/cover_b.jpg" if has_cover_b else None,
                 "updated_at_ts": max(mtimes),
             }
@@ -213,25 +219,26 @@ def select_cover_variant(project: str, variant: str) -> dict[str, Any]:
         tmp_path = Path(tf.name)
     try:
         shutil.copy2(src, tmp_path)
-        os.replace(tmp_path, cover_dst)
+        atomic_replace(tmp_path, cover_dst)
     except Exception:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
         raise
 
     ab_path = out_dir / "cover_ab.json"
-    ab_data = _safe_read_json(ab_path)
-    if not ab_data:
-        ab_data = {"project": safe_proj, "variants": {}}
-    ab_data["project"] = safe_proj
-    ab_data["active_variant"] = v
-    ab_data["updated_at"] = now_iso()
-    write_json(ab_path, ab_data)
+    with locked_json(ab_path, {"project": safe_proj, "variants": {}}) as ab_data:
+        if not isinstance(ab_data, dict):
+            ab_data.clear()
+        ab_data.setdefault("variants", {})
+        ab_data["project"] = safe_proj
+        ab_data["active_variant"] = v
+        ab_data["updated_at"] = now_iso()
+        snap_ab = dict(ab_data)
     return {
         "ok": True,
         "project": safe_proj,
         "active_variant": v,
-        "cover_ab": ab_data,
+        "cover_ab": snap_ab,
     }
 
 
@@ -264,8 +271,8 @@ def save_project_caption(project: str, caption: str) -> dict[str, Any]:
     clean = str(caption or "").strip()
     if not clean:
         raise ValueError("Caption cannot be empty.")
-    if len(clean) > 2200:
-        raise ValueError(f"Caption exceeds Instagram's 2,200 char limit ({len(clean)} chars).")
+    if len(clean) >= 2200:
+        raise ValueError(f"Caption must be under Instagram's 2,200 char limit ({len(clean)} chars).")
 
     out_base = paths.OUTPUT_DIR.resolve()
     out_dir = (paths.OUTPUT_DIR / safe_proj).resolve()
@@ -288,7 +295,7 @@ def save_project_caption(project: str, caption: str) -> dict[str, Any]:
         tf.write(clean + "\n")
         tmp_path = Path(tf.name)
     try:
-        os.replace(tmp_path, caption_path)
+        atomic_replace(tmp_path, caption_path)
     except Exception:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -365,6 +372,9 @@ def save_project_edl(project: str, patch: dict[str, Any]) -> dict[str, Any]:
             norm_cuts.append(norm_cut)
             total_dur += end_sec - start_sec
 
+        if total_dur > 89.0:
+            raise ValueError(f"Total EDL duration ({total_dur:.1f}s) exceeds Instagram Reels' 89s limit.")
+
         merged["cuts"] = norm_cuts
         merged["target_duration_sec"] = round(max(4.0, min(89.0, total_dur)), 2)
         merged["avg_cut_sec"] = round(max(0.4, min(6.0, total_dur / len(norm_cuts))), 2)
@@ -372,7 +382,12 @@ def save_project_edl(project: str, patch: dict[str, Any]) -> dict[str, Any]:
     try:
         validated = EdlDocument.model_validate(merged)
     except ValidationError as exc:
-        raise ValueError(f"Invalid EDL update: {exc}") from exc
+        errs = exc.errors()
+        if errs:
+            first = errs[0]
+            loc = ".".join(str(p) for p in first.get("loc", [])) or "edl"
+            raise ValueError(f"Invalid EDL update ({loc}): {first.get('msg', 'validation failed')}") from exc
+        raise ValueError("Invalid EDL update.") from exc
 
     out_doc = validated.model_dump()
     write_json(edl_path, out_doc)
@@ -427,6 +442,17 @@ def get_analytics_summary() -> dict[str, Any]:
     }
 
 
+def _probe_http_endpoint(url: str, timeout_sec: float = 0.25) -> bool:
+    if not url:
+        return False
+    try:
+        with httpx.Client(timeout=timeout_sec) as client:
+            r = client.get(url)
+            return r.status_code < 500
+    except Exception:
+        return False
+
+
 def run_system_doctor() -> dict[str, Any]:
     """Inspect studio dependencies, API key readiness (booleans only!), and asset counts."""
     paths.ensure_dirs()
@@ -438,11 +464,20 @@ def run_system_doctor() -> dict[str, Any]:
 
     provider = str(settings.get("llm.provider", "auto") or "auto").strip().lower()
     gemini_set = bool(str(settings.get("gemini.api_key", "") or "").strip())
+    ollama_url = str(settings.get("llm.ollama_url", "http://127.0.0.1:11434") or "").strip().rstrip("/")
     ollama_model = str(settings.get("llm.ollama_model", "gemma3:4b") or "gemma3:4b")
-    llm_ready = (
-        (provider == "gemini" and gemini_set)
-        or provider in {"ollama", "lmstudio", "auto"}
-    )
+    lmstudio_url = str(settings.get("llm.lmstudio_url", "http://127.0.0.1:1234/v1") or "").strip().rstrip("/")
+
+    if provider == "gemini":
+        llm_ready = gemini_set
+    elif provider == "offline":
+        llm_ready = True
+    elif provider == "ollama":
+        llm_ready = _probe_http_endpoint(f"{ollama_url}/api/tags")
+    elif provider == "lmstudio":
+        llm_ready = _probe_http_endpoint(f"{lmstudio_url}/models")
+    else:  # auto
+        llm_ready = gemini_set or _probe_http_endpoint(f"{ollama_url}/api/tags")
 
     tg_ok = bool(str(settings.get("telegram.bot_token", "") or "").strip()) and bool(
         str(settings.get("telegram.chat_id", "") or "").strip()

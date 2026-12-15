@@ -16,9 +16,9 @@ export default class Computer extends Item {
   onOverlapDialog() {
     if (this.assignedAgent && AGENT_BLUEPRINTS[this.assignedAgent]) {
       const bp = AGENT_BLUEPRINTS[this.assignedAgent]
-      this.setDialogBox(`Press R to inspect ${bp.name}'s Workstation`)
+      this.setDialogBox(`Click to inspect ${bp.name}'s Workstation`)
     } else {
-      this.setDialogBox('Press R to open Render Node Console')
+      this.setDialogBox('Click to open Render Node Console')
     }
   }
 

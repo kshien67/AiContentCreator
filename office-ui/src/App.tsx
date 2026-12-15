@@ -23,11 +23,11 @@ import { studioSfx } from './services/StudioSfx'
 const bannerEnter = keyframes`
   from {
     opacity: 0;
-    transform: translate(-50%, -8px) scale(0.96);
+    transform: translateY(-8px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translateY(0) scale(1);
   }
 `
 
@@ -38,12 +38,21 @@ const Backdrop = styled.div`
   pointer-events: none;
 `
 
-const TopStatusStrip = styled.header`
+const TopRegion = styled.div`
   position: fixed;
   top: 12px;
   left: 14px;
   right: 14px;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+`
+
+const TopStatusStrip = styled.header`
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -169,11 +178,6 @@ const StatusMeta = styled.div`
 
 const ActiveHuddleBanner = styled.button`
   pointer-events: auto;
-  position: fixed;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -213,7 +217,7 @@ const ActiveHuddleBanner = styled.button`
   }
 
   &:active {
-    transform: translateX(-50%) scale(0.98);
+    transform: scale(0.98);
     transition-duration: 0ms;
   }
 
@@ -247,40 +251,110 @@ function App() {
       {!modalOpen && <WorldOverlay />}
 
       {/* Warm Espresso Studio Roster & Status Strip */}
-      <TopStatusStrip>
-        <PillGroup>
-          <BrandMark>
-            <span className="emblem" aria-hidden="true" />
-            <strong>Simmer &amp; Cut</strong>
-          </BrandMark>
-          {AGENT_ORDER.map((id) => {
-            const bp = AGENT_BLUEPRINTS[id]
-            const ag = officeState.agents[id]
-            const st = ag?.status || 'IDLE'
-            const lvl = skillsDoc?.agents?.[id]?.level
-            const isFocused = focusedAgentId === id
-            return (
-              <AgentChipBtn
-                key={id}
-                type="button"
-                $focused={isFocused}
-                onClick={() => {
-                  studioSfx.play('tap')
-                  if (isFocused) {
-                    dispatch(openComputerDialog({ computerId: id, agentId: id }))
-                  } else {
-                    const game = phaserGame.scene.keys.game as Game
-                    if (game?.panToAgent) {
-                      game.panToAgent(id)
-                    } else {
+      <TopRegion>
+        <TopStatusStrip>
+          <PillGroup>
+            <BrandMark>
+              <span className="emblem" aria-hidden="true" />
+              <strong>Simmer &amp; Cut</strong>
+            </BrandMark>
+            {AGENT_ORDER.map((id) => {
+              const bp = AGENT_BLUEPRINTS[id]
+              const ag = officeState.agents[id]
+              const st = ag?.status || 'IDLE'
+              const lvl = skillsDoc?.agents?.[id]?.level
+              const isFocused = focusedAgentId === id
+              return (
+                <AgentChipBtn
+                  key={id}
+                  type="button"
+                  $focused={isFocused}
+                  onClick={() => {
+                    studioSfx.play('tap')
+                    if (isFocused) {
                       dispatch(openComputerDialog({ computerId: id, agentId: id }))
+                    } else {
+                      const game = phaserGame.scene.keys.game as Game
+                      if (game?.panToAgent) {
+                        game.panToAgent(id)
+                      } else {
+                        dispatch(openComputerDialog({ computerId: id, agentId: id }))
+                      }
                     }
+                  }}
+                  title={
+                    isFocused
+                      ? `Click again to open ${bp.name}'s workstation`
+                      : `Focus camera on ${bp.name} (${bp.zone}: ${ag?.task_summary || ''})`
                   }
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: STATUS_DOT[st] || '#58b882',
+                    }}
+                  />
+                  <span>{bp.name}</span>
+                  {st === 'WORKING' && ag?.progress_pct != null ? (
+                    <span style={{ color: 'var(--studio-info)', fontSize: 11 }}>
+                      <OdometerNumber value={Math.round(ag.progress_pct)} suffix="%" />
+                    </span>
+                  ) : lvl ? (
+                    <span style={{ color: 'var(--studio-accent-bright)', fontSize: 10.5, fontWeight: 700 }}>
+                      <OdometerNumber prefix="Lv " value={lvl} />
+                    </span>
+                  ) : null}
+                </AgentChipBtn>
+              )
+            })}
+            {focusedAgentId && (
+              <ReturnYouBtn
+                type="button"
+                onClick={() => {
+                  const game = phaserGame.scene.keys.game as Game
+                  game?.releaseCameraFocus()
+                }}
+                title="Release follow lock and pan freely"
+              >
+                <MyLocationIcon style={{ fontSize: 13 }} />
+                <span>Free cam</span>
+              </ReturnYouBtn>
+            )}
+          </PillGroup>
+
+          <PillGroup>
+            {officeState.low_power_mode && (
+              <Chip
+                icon={<BoltIcon />}
+                label="Low-power render"
+                color="warning"
+                size="small"
+              />
+            )}
+            <StatusMeta>
+              <span>
+                Series Day <OdometerNumber value={officeState.studio.active_series_day} />
+              </span>
+              <span className="sep" aria-hidden="true" />
+              <span
+                className="live"
+                style={{
+                  color:
+                    wsConnection === 'live'
+                      ? 'var(--studio-sage)'
+                      : wsConnection === 'connecting'
+                      ? 'var(--studio-accent-bright)'
+                      : 'var(--studio-danger)',
                 }}
                 title={
-                  isFocused
-                    ? `Click again to open ${bp.name}'s workstation`
-                    : `Focus camera on ${bp.name} (${bp.zone}: ${ag?.task_summary || ''})`
+                  wsConnection === 'live'
+                    ? 'Connected to Studio API WebSocket'
+                    : wsConnection === 'connecting'
+                    ? 'Connecting to Studio API...'
+                    : 'Studio API unreachable — preview mode'
                 }
               >
                 <span
@@ -289,89 +363,44 @@ function App() {
                     width: 7,
                     height: 7,
                     borderRadius: '50%',
-                    background: STATUS_DOT[st] || '#58b882',
+                    background:
+                      wsConnection === 'live'
+                        ? '#58b882'
+                        : wsConnection === 'connecting'
+                        ? '#e59b3e'
+                        : '#e8665d',
                   }}
                 />
-                <span>{bp.name}</span>
-                {st === 'WORKING' && ag?.progress_pct != null ? (
-                  <span style={{ color: 'var(--studio-info)', fontSize: 11 }}>
-                    <OdometerNumber value={Math.round(ag.progress_pct)} suffix="%" />
-                  </span>
-                ) : lvl ? (
-                  <span style={{ color: 'var(--studio-accent-bright)', fontSize: 10.5, fontWeight: 700 }}>
-                    <OdometerNumber prefix="Lv " value={lvl} />
-                  </span>
-                ) : null}
-              </AgentChipBtn>
-            )
-          })}
-          {focusedAgentId && (
-            <ReturnYouBtn
-              type="button"
-              onClick={() => {
-                const game = phaserGame.scene.keys.game as Game
-                game?.releaseCameraFocus()
-              }}
-              title="Release follow lock and pan freely"
-            >
-              <MyLocationIcon style={{ fontSize: 13 }} />
-              <span>Free cam</span>
-            </ReturnYouBtn>
-          )}
-        </PillGroup>
+                {wsConnection === 'live'
+                  ? 'Live'
+                  : wsConnection === 'connecting'
+                  ? 'Connecting...'
+                  : 'Offline'}
+              </span>
+            </StatusMeta>
+          </PillGroup>
+        </TopStatusStrip>
 
-        <PillGroup>
-          {officeState.low_power_mode && (
-            <Chip
-              icon={<BoltIcon />}
-              label="Low-power render"
-              color="warning"
-              size="small"
-            />
-          )}
-          <StatusMeta>
+        {/* Active Huddle Banner */}
+        {activeHuddle && !modalOpen && (
+          <ActiveHuddleBanner
+            type="button"
+            onClick={() => {
+              studioSfx.play('tap')
+              dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'huddles' }))
+            }}
+            title="Open Huddles and learning log"
+          >
+            <ForumIcon style={{ fontSize: 15, color: 'var(--studio-accent)', flexShrink: 0 }} />
             <span>
-              Series Day <OdometerNumber value={officeState.studio.active_series_day} />
+              <strong>
+                {activeHuddle.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'} huddle
+              </strong>{' '}
+              &ldquo;{activeHuddle.topic}&rdquo;
             </span>
-            <span className="sep" aria-hidden="true" />
-            <span
-              className="live"
-              style={{ color: wsConnection === 'live' ? 'var(--studio-sage)' : 'var(--studio-accent-bright)' }}
-            >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  background: wsConnection === 'live' ? '#58b882' : '#e59b3e',
-                }}
-              />
-              {wsConnection === 'live' ? 'Live' : '60 fps'}
-            </span>
-          </StatusMeta>
-        </PillGroup>
-      </TopStatusStrip>
-
-      {/* Active Huddle Banner */}
-      {activeHuddle && !modalOpen && (
-        <ActiveHuddleBanner
-          type="button"
-          onClick={() => {
-            studioSfx.play('tap')
-            dispatch(openWhiteboardDialog({ whiteboardId: 'intake', tab: 'huddles' }))
-          }}
-          title="Open Huddles and learning log"
-        >
-          <ForumIcon style={{ fontSize: 15, color: 'var(--studio-accent)', flexShrink: 0 }} />
-          <span>
-            <strong>
-              {activeHuddle.location === 'boardroom' ? 'Boardroom' : 'Coffee Atrium'} huddle
-            </strong>{' '}
-            &ldquo;{activeHuddle.topic}&rdquo;
-          </span>
-        </ActiveHuddleBanner>
-      )}
+          </ActiveHuddleBanner>
+        )}
+      </TopRegion>
 
       {computerDialogOpen ? (
         <ComputerDialog />

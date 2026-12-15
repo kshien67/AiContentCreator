@@ -358,7 +358,10 @@ def create_cover(
             project=project,
         )
         if not edl_path.is_file():
-            raise FileNotFoundError(f"Missing EDL: {edl_path}. Run Marcus (director.py) first.")
+            raise FileNotFoundError(
+                f"Missing EDL for project '{project}' (workspace/{project}/edl.json). "
+                f"Run: python -m agents.director {project}"
+            )
         edl = EdlDocument.model_validate(json.loads(edl_path.read_text(encoding="utf-8")))
 
         cand_dir = ws_dir / "cover_candidates"
@@ -422,11 +425,11 @@ Return STRICT JSON:
         raw_headline_b: Optional[str] = None
         if llm_res:
             idx = llm_res.get("selected_index")
-            if isinstance(idx, int) and 0 <= idx < len(sharp_top):
+            if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(sharp_top):
                 chosen = sharp_top[idx]
                 chosen_b = _pick_variant_b_frame(sharp_top, chosen)
             idx_b = llm_res.get("variant_b_index")
-            if isinstance(idx_b, int) and 0 <= idx_b < len(sharp_top) and idx_b != idx:
+            if isinstance(idx_b, int) and not isinstance(idx_b, bool) and 0 <= idx_b < len(sharp_top) and idx_b != idx:
                 chosen_b = sharp_top[idx_b]
             if llm_res.get("cover_headline"):
                 raw_headline = str(llm_res["cover_headline"])
@@ -516,7 +519,9 @@ Return STRICT JSON:
         write_json(ws_dir / "cover_selection.json", receipt)
 
         rel_cover = f"output/{project}/cover.jpg"
+        rel_cover_a = f"output/{project}/cover_a.jpg"
         rel_cover_b = f"output/{project}/cover_b.jpg"
+        rel_cover_ab = f"output/{project}/cover_ab.json"
         summary = f"Exported A/B covers ('{headline}' vs '{headline_b}', Laplacian {chosen['laplacian_var']:.0f})"
         state_manager.set_agent_status(
             "chloe",
@@ -524,7 +529,7 @@ Return STRICT JSON:
             summary,
             100,
             project=project,
-            output_files=[rel_cover, rel_cover_b],
+            output_files=[rel_cover, rel_cover_a, rel_cover_b, rel_cover_ab],
         )
         if return_to_idle:
             state_manager.set_agent_status(
@@ -532,7 +537,7 @@ Return STRICT JSON:
                 AgentStatus.IDLE,
                 f"Last A/B cover: {project}",
                 project=project,
-                output_files=[rel_cover, rel_cover_b],
+                output_files=[rel_cover, rel_cover_a, rel_cover_b, rel_cover_ab],
             )
 
         return {

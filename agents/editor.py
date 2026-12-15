@@ -194,7 +194,7 @@ def build_ass_subtitles(
     else:
         styles_block = (
             "Style: Hook,Arial,54,&H00FFFFFF,&H0000A5FF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
-            "Style: Beat,Arial,48,&H00F7F1E5,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
+            "Style: Beat,Arial,48,&H00E5F1F7,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
         )
 
     header = f"""[Script Info]
@@ -249,7 +249,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if txt:
                 style = "Hook" if idx == 0 else "Beat"
                 c_start = cursor + (0.05 if idx == 0 else 0.08)
-                c_end = max(c_start + 0.4, cursor + dur - 0.08)
+                c_end = min(cursor + dur - 0.02, max(c_start + 0.15, cursor + dur - 0.08))
+                if c_end <= c_start:
+                    c_start = cursor
+                    c_end = cursor + max(0.15, dur - 0.02)
                 body = _render_text(txt, c_start, c_end, idx == 0)
                 dialogues.append(
                     f"Dialogue: 0,{_ass_timestamp(c_start)},{_ass_timestamp(c_end)},{style},,0,0,0,,{body}"
@@ -553,6 +556,8 @@ def render_reel(
     cuts_dir.mkdir(parents=True, exist_ok=True)
     final_mp4 = out_dir / "final_reel.mp4"
     resolved_audio_mode = (audio_mode or str(settings.get("studio.audio_mode", "asmr_bgm") or "asmr_bgm")).strip().lower()
+    if resolved_audio_mode not in {"asmr_bgm", "voiceover_bgm", "tts_bgm"}:
+        resolved_audio_mode = "asmr_bgm"
     resolved_caption_style = (
         caption_style or str(settings.get("editor.caption_style", "karaoke") or "karaoke")
     ).strip().lower()
@@ -568,7 +573,10 @@ def render_reel(
             project=project,
         )
         if not edl_path.is_file():
-            raise FileNotFoundError(f"Missing EDL: {edl_path}. Run Marcus (director.py) first.")
+            raise FileNotFoundError(
+                f"Missing EDL for project '{project}' (workspace/{project}/edl.json). "
+                f"Run: python -m agents.director {project}"
+            )
         edl_raw = json.loads(edl_path.read_text(encoding="utf-8"))
         edl = EdlDocument.model_validate(edl_raw)
 
@@ -705,7 +713,8 @@ def render_reel(
                 voiceover_path=voiceover_track,
             )
 
-        whisper_segs = _transcribe_whisper_segments(assembled_mp4) if use_whisper else []
+        whisper_src = voiceover_track if (voiceover_track is not None and voiceover_track.is_file()) else assembled_mp4
+        whisper_segs = _transcribe_whisper_segments(whisper_src) if use_whisper else []
         cap_info = build_ass_subtitles(
             edl,
             ass_path,

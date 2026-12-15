@@ -8,6 +8,6 @@ export default class VendingMachine extends Item {
   }
 
   onOverlapDialog() {
-    this.setDialogBox('Press R to brew a fresh espresso ☕')
+    this.setDialogBox('Click to brew a fresh espresso ☕')
   }
 }

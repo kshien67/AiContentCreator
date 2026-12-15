@@ -6,6 +6,7 @@ root (used by tests to run against a throwaway copy).
 from __future__ import annotations
 
 import os
+from filelock import FileLock
 from pathlib import Path
 
 ROOT = Path(os.environ.get("SIMMER_ROOT") or Path(__file__).resolve().parents[1])
@@ -58,7 +59,7 @@ def sanitize_project_name(project: str) -> str:
     if (
         not name
         or name in {".", ".."}
-        or any(ch in name for ch in ("/", "\\", ":", "\x00"))
+        or any(ord(ch) < 32 or ch in ("/", "\\", ":", "\x00") for ch in name)
         or ".." in Path(name).parts
     ):
         raise ValueError(f"Invalid project name: {project!r}")
@@ -106,3 +107,11 @@ def project_output(project: str) -> Path:
         raise ValueError(f"Project output path escapes studio root: {project!r}")
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def project_lock(project: str, timeout_sec: float = 30.0) -> FileLock:
+    """Return a cross-process FileLock guarding pipeline/render work for `project`."""
+    safe = sanitize_project_name(project)
+    locks_dir = STATE_DIR / "locks"
+    locks_dir.mkdir(parents=True, exist_ok=True)
+    return FileLock(str(locks_dir / f"{safe}.lock"), timeout=timeout_sec)

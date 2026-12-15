@@ -5,6 +5,7 @@ import SyncIcon from '@mui/icons-material/Sync'
 import HealthAndSafetyIcon from '@mui/icons-material/HealthAndSafety'
 
 import { studioSfx } from '../services/StudioSfx'
+import { extractApiError } from '../util'
 
 export default function AnalyticsDoctorPanel({
   onNotice,
@@ -42,8 +43,8 @@ export default function AnalyticsDoctorPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dry_run: true }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Daily sync failed')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Daily sync failed'))
       studioSfx.play('saved')
       onNotice(
         `Daily Sync (Dry-Run) complete: ${data.sync?.scan?.summary || 'synced insights & playbook'}`
@@ -285,7 +286,7 @@ export default function AnalyticsDoctorPanel({
                 ['Telegram Bot', doctor.telegram?.configured ? 'configured' : 'not configured', Boolean(doctor.telegram?.configured)],
                 ['Temp Storage', `${doctor.storage?.provider} (${doctor.storage?.configured ? 'ready' : 'unset'})`, Boolean(doctor.storage?.configured)],
                 ['Meta IG Graph', doctor.instagram?.configured ? `ready (${doctor.instagram.graph_api_version})` : 'not configured', Boolean(doctor.instagram?.configured)],
-                ['09:00 Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', Boolean(doctor.sidecar?.installed)],
+                ['Daily Sync Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', Boolean(doctor.sidecar?.installed)],
                 ['Equipped Skills', `${doctor.skills?.equipped_count ?? 0} bound SKILL.md`, (doctor.skills?.equipped_count ?? 0) > 0],
                 ['Studio Assets', `${doctor.assets?.creators_count ?? 0} creators · ${doctor.assets?.ideas_count ?? 0} ideas · ${doctor.assets?.bgm_tracks ?? 0} BGM`, true],
               ].map(([title, detail, ok]) => (
@@ -302,9 +303,9 @@ export default function AnalyticsDoctorPanel({
                     gap: 8,
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12, fontWeight: 700 }}>{title}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)' }}>{detail}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)', overflowWrap: 'anywhere' }}>{detail}</div>
                   </div>
                   <Chip
                     size="small"

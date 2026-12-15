@@ -109,49 +109,50 @@ def run_project_pipeline(
         raise FileNotFoundError(f"Inbox project folder does not exist: {inbox_dir}")
     clips = media.list_video_clips(inbox_dir)
     if not clips:
-        raise FileNotFoundError(f"No video clips found in {inbox_dir}")
+        raise FileNotFoundError(f"No video clips found in inbox/{safe_project}/")
 
-    edl_res = director.create_edl(safe_project, dry_run=dry_run, return_to_idle=True)
-    edit_res = editor.render_reel(
-        safe_project,
-        dry_run=skip_render,
-        use_whisper=use_whisper,
-        return_to_idle=True,
-    )
+    with paths.project_lock(safe_project):
+        edl_res = director.create_edl(safe_project, dry_run=dry_run, return_to_idle=True)
+        edit_res = editor.render_reel(
+            safe_project,
+            dry_run=skip_render,
+            use_whisper=use_whisper,
+            return_to_idle=True,
+        )
 
-    final_reel_path = paths.project_output(safe_project) / "final_reel.mp4"
-    if skip_render and not final_reel_path.is_file():
-        return {
-            "ok": True,
-            "project": safe_project,
-            "dry_run": dry_run,
-            "skip_render": True,
-            "director": edl_res,
-            "editor": edit_res,
-            "thumbnailer": None,
-            "publisher": None,
-            "elapsed_sec": round(time.monotonic() - started, 2),
-        }
+        final_reel_path = paths.project_output(safe_project) / "final_reel.mp4"
+        if skip_render and not final_reel_path.is_file():
+            return {
+                "ok": True,
+                "project": safe_project,
+                "dry_run": dry_run,
+                "skip_render": True,
+                "director": edl_res,
+                "editor": edit_res,
+                "thumbnailer": None,
+                "publisher": None,
+                "elapsed_sec": round(time.monotonic() - started, 2),
+            }
 
-    cover_res = thumbnailer.create_cover(safe_project, dry_run=dry_run, return_to_idle=True)
-    pub_res = publisher.publish_project(
-        safe_project,
-        dry_run=dry_run,
-        immediate=immediate,
-        return_to_idle=True,
-    )
+        cover_res = thumbnailer.create_cover(safe_project, dry_run=dry_run, return_to_idle=True)
+        pub_res = publisher.publish_project(
+            safe_project,
+            dry_run=dry_run,
+            immediate=immediate,
+            return_to_idle=True,
+        )
 
-    fingerprint = compute_project_fingerprint(safe_project)
-    with locked_json(paths.ORCHESTRATOR_STATE_FILE, _default_orchestrator_state()) as ostate:
-        processed = ostate.setdefault("processed", {})
-        processed[safe_project] = {
-            "fingerprint": fingerprint,
-            "ok": bool(pub_res.get("ok")),
-            "mode": pub_res.get("mode"),
-            "dry_run": dry_run,
-            "last_run_at": now_iso(),
-        }
-        ostate["updated_at"] = now_iso()
+        fingerprint = compute_project_fingerprint(safe_project)
+        with locked_json(paths.ORCHESTRATOR_STATE_FILE, _default_orchestrator_state()) as ostate:
+            processed = ostate.setdefault("processed", {})
+            processed[safe_project] = {
+                "fingerprint": fingerprint,
+                "ok": bool(pub_res.get("ok")),
+                "mode": pub_res.get("mode"),
+                "dry_run": dry_run,
+                "last_run_at": now_iso(),
+            }
+            ostate["updated_at"] = now_iso()
 
     return {
         "ok": bool(pub_res.get("ok")),
@@ -272,6 +273,16 @@ def watch_inbox(
                     results.append(res)
                 except Exception as exc:
                     log.error("Pipeline failed for %s: %s", proj, exc)
+                    with locked_json(paths.ORCHESTRATOR_STATE_FILE, _default_orchestrator_state()) as ostate:
+                        processed_map = ostate.setdefault("processed", {})
+                        processed_map[proj] = {
+                            "fingerprint": fp,
+                            "ok": False,
+                            "error": str(exc)[:300],
+                            "dry_run": dry_run,
+                            "last_run_at": now_iso(),
+                        }
+                        ostate["updated_at"] = now_iso()
                     results.append({"ok": False, "project": proj, "error": str(exc)})
     except KeyboardInterrupt:
         pass

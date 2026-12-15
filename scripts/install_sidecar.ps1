@@ -20,7 +20,9 @@ $cfg = Get-Content -Raw -Encoding UTF8 $Source | ConvertFrom-Json
 $cfg.args[1] = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 $cfg.args[2] = Join-Path $ProjectRoot "orchestrator.py"
 $cfg.env.SIMMER_ROOT = $ProjectRoot
-$cfg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 (Join-Path $TargetDir "sidecar.json")
+$jsonOut = $cfg | ConvertTo-Json -Depth 10
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $TargetDir "sidecar.json"), $jsonOut + "`n", $utf8NoBom)
 
 Write-Host "Installed sidecar -> $TargetDir\sidecar.json (SIMMER_ROOT=$ProjectRoot)"
 Write-Host ""
