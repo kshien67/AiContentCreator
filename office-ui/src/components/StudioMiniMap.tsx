@@ -274,18 +274,28 @@ export default function StudioMiniMap() {
           ))}
 
           {/* Live Camera Viewport Box */}
-          <rect
-            x={Math.max(0, camRect.x)}
-            y={Math.max(0, camRect.y)}
-            width={Math.min(MAP_PX_W, Math.max(80, camRect.w))}
-            height={Math.min(MAP_PX_H, Math.max(80, camRect.h))}
-            rx={14}
-            fill="rgba(245, 186, 104, 0.06)"
-            stroke="#f5ba68"
-            strokeWidth={11}
-            strokeDasharray="26 14"
-            pointerEvents="none"
-          />
+          {(() => {
+            const rx1 = Math.max(0, Math.min(MAP_PX_W, camRect.x))
+            const ry1 = Math.max(0, Math.min(MAP_PX_H, camRect.y))
+            const rx2 = Math.max(rx1 + 60, Math.min(MAP_PX_W, camRect.x + camRect.w))
+            const ry2 = Math.max(ry1 + 60, Math.min(MAP_PX_H, camRect.y + camRect.h))
+            const rw = Math.max(60, Math.min(MAP_PX_W - rx1, rx2 - rx1))
+            const rh = Math.max(60, Math.min(MAP_PX_H - ry1, ry2 - ry1))
+            return (
+              <rect
+                x={rx1}
+                y={ry1}
+                width={rw}
+                height={rh}
+                rx={14}
+                fill="rgba(245, 186, 104, 0.06)"
+                stroke="#f5ba68"
+                strokeWidth={11}
+                strokeDasharray="26 14"
+                pointerEvents="none"
+              />
+            )
+          })()}
 
           {/* Live Agents + Mochi Cat */}
           {actors.map((a) => (

@@ -516,6 +516,10 @@ def run_system_doctor() -> dict[str, Any]:
 
     all_skills = skill_loader.get_all_equipped_skills()
     equipped_count = sum(len(v) for v in all_skills.values())
+    installed_count = sum(1 for v in all_skills.values() for sk in v if sk.get("installed"))
+    missing_skill_ids = sorted(
+        {sk["id"] for v in all_skills.values() for sk in v if not sk.get("installed")}
+    )
 
     bgm_tracks = (
         len([p for p in paths.BGM_DIR.iterdir() if p.is_file() and p.suffix.lower() in media.AUDIO_EXTENSIONS])
@@ -557,7 +561,12 @@ def run_system_doctor() -> dict[str, Any]:
         "tiktok": {"configured": tt_ok, "enabled": tt_enabled},
         "n8n": n8n_bridge.check_n8n_health(ping_live=False),
         "sidecar": {"installed": sidecar_installed},
-        "skills": {"equipped_count": equipped_count},
+        "skills": {
+            "equipped_count": equipped_count,
+            "installed_count": installed_count,
+            "missing_ids": missing_skill_ids,
+            "all_installed": equipped_count > 0 and installed_count == equipped_count,
+        },
         "assets": {
             "creators_count": len(intake.list_creators(status=None)),
             "ideas_count": len(intake.list_ideas(status=None)),

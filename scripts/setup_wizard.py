@@ -260,6 +260,17 @@ def print_doctor_report() -> int:
     n8n = doc.get("n8n") or {}
     assets = doc["assets"]
 
+    sk = doc["skills"]
+    sk_installed = int(sk.get("installed_count", 0))
+    sk_total = int(sk.get("equipped_count", 0))
+    sk_missing = sk.get("missing_ids") or []
+    sk_all_ok = bool(sk.get("all_installed", sk_total > 0 and sk_installed == sk_total))
+    sk_detail = (
+        f"{sk_installed}/{sk_total} SKILL.md installed across 5 agents"
+        if sk_all_ok
+        else f"{sk_installed}/{sk_total} installed (missing: {', '.join(sk_missing[:4])}{'...' if len(sk_missing) > 4 else ''})"
+    )
+
     rows = [
         ("Python Runtime", "OK", f"v{doc['python_version']}"),
         ("FFmpeg", "OK" if ff["ok"] else "MISSING", str(ff.get("source")) if ff["ok"] else "Install FFmpeg on PATH"),
@@ -271,7 +282,7 @@ def print_doctor_report() -> int:
         ("YouTube Shorts", "OK" if yt.get("configured") else "WARN", f"enabled={'yes' if yt.get('enabled') else 'no'} ({'ready' if yt.get('configured') else 'optional / unset'})"),
         ("TikTok API v2", "OK" if tt.get("configured") else "WARN", f"enabled={'yes' if tt.get('enabled') else 'no'} ({'ready' if tt.get('configured') else 'optional / unset'})"),
         ("n8n Bridge", "OK" if n8n.get("ready") else "WARN", str(n8n.get("detail") or "optional / unset")),
-        ("Skill Library", "OK" if doc["skills"]["equipped_count"] > 0 else "WARN", f"{doc['skills']['equipped_count']} skills bound across 5 agents"),
+        ("Skill Library", "OK" if sk_all_ok else "WARN", sk_detail),
         ("Daily Sidecar", "OK" if doc["sidecar"]["installed"] else "WARN", "Installed" if doc["sidecar"]["installed"] else "Run scripts/install_sidecar.ps1"),
         (
             "Studio Content",

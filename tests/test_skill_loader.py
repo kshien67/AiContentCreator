@@ -45,3 +45,26 @@ def test_api_skills_exposes_equipped_skills():
     assert "equipped_skills" in body
     assert len(body["equipped_skills"]["elena"]) == 4
     assert len(body["equipped_skills"]["maya"]) == 4
+
+
+def test_system_doctor_detects_installed_vs_missing_skills(tmp_path, monkeypatch):
+    from core import paths, studio_review
+
+    # All 14 bound skills across all 5 agents resolve on disk
+    doc_ok = studio_review.run_system_doctor()
+    assert doc_ok["skills"]["equipped_count"] == 14
+    assert doc_ok["skills"]["installed_count"] == 14
+    assert doc_ok["skills"]["missing_ids"] == []
+    assert doc_ok["skills"]["all_installed"] is True
+
+    # Pointing global skills dir to an empty temp directory must report missing skills cleanly
+    empty_skills = tmp_path / "empty_skills"
+    empty_skills.mkdir()
+    monkeypatch.setattr(paths, "GLOBAL_SKILLS_DIR", empty_skills)
+    doc_missing = studio_review.run_system_doctor()
+    assert doc_missing["skills"]["equipped_count"] == 14
+    assert doc_missing["skills"]["installed_count"] == 0
+    assert doc_missing["skills"]["all_installed"] is False
+    assert "content-strategy" in doc_missing["skills"]["missing_ids"]
+    assert "frontend-design" in doc_missing["skills"]["missing_ids"]
+    assert "ui-animation" in doc_missing["skills"]["missing_ids"]

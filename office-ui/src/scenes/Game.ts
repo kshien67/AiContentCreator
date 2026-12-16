@@ -39,6 +39,10 @@ export const MAP_TILES_W = 58
 export const MAP_TILES_H = 34
 export const MAP_PX_W = MAP_TILES_W * 32
 export const MAP_PX_H = MAP_TILES_H * 32
+export const CAMERA_MIN_ZOOM = 0.35
+export const CAMERA_MAX_ZOOM = 3.5
+const CAMERA_CENTER_PAD_X = 200
+const CAMERA_CENTER_PAD_Y = 200
 
 const ROOM_PLAQUES = [
   { id: 'elena', label: 'Research Library', department: 'Elena', tx: 11.4, ty: 11.9 },
@@ -94,14 +98,22 @@ export default class Game extends Phaser.Scene {
   private lastCelebrationAt = 0
   private prevAllDone = false
 
-  // Smooth click-and-drag observer camera state
+  // Smooth click-and-drag observer camera state (window-tracked, multi-button + touch pinch)
   private isPointerDown = false
+  private isDragging = false
+  private dragPointerId: number | null = null
   private dragStartX = 0
   private dragStartY = 0
   private dragLastX = 0
   private dragLastY = 0
+  private lastDragMoveAt = 0
   private panVelX = 0
   private panVelY = 0
+  private activePointers = new Map<number, { x: number; y: number }>()
+  private lastPinchDist = 0
+  private lastPinchMidX = 0
+  private lastPinchMidY = 0
+  private cleanupCameraListeners?: () => void
 
   constructor() {
     super('game')
@@ -152,6 +164,34 @@ export default class Game extends Phaser.Scene {
     })
     this.input.keyboard.on('keydown-ESC', () => {
       store.dispatch(setShowChat(false))
+    })
+    const isTyping = () => {
+      const el = document.activeElement as HTMLElement | null
+      return Boolean(
+        el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            el.isContentEditable)
+      )
+    }
+    this.input.keyboard.on('keydown-PLUS', () => {
+      if (!isTyping()) this.zoomBy(1.22)
+    })
+    this.input.keyboard.on('keydown-NUMPAD_ADD', () => {
+      if (!isTyping()) this.zoomBy(1.22)
+    })
+    this.input.keyboard.on('keydown-MINUS', () => {
+      if (!isTyping()) this.zoomBy(1 / 1.22)
+    })
+    this.input.keyboard.on('keydown-NUMPAD_SUBTRACT', () => {
+      if (!isTyping()) this.zoomBy(1 / 1.22)
+    })
+    this.input.keyboard.on('keydown-ZERO', () => {
+      if (!isTyping()) this.fitEntireStudio()
+    })
+    this.input.keyboard.on('keydown-NUMPAD_ZERO', () => {
+      if (!isTyping()) this.fitEntireStudio()
     })
   }
 
@@ -315,6 +355,8 @@ export default class Game extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       phaserEvents.off(STUDIO_STATE_UPDATED, this.applyOfficeState, this)
       phaserEvents.off(HUDDLE_STARTED, this.playHuddleChoreography, this)
+      this.cleanupCameraListeners?.()
+      this.cleanupCameraListeners = undefined
       this.huddleTimers.forEach((tm) => tm.remove(false))
       this.huddleTimers = []
       this.autoHuddleTimer?.remove(false)
@@ -323,77 +365,280 @@ export default class Game extends Phaser.Scene {
   }
 
   private clampCameraScroll(cam: Phaser.Cameras.Scene2D.Camera) {
-    const viewW = cam.width / cam.zoom
-    const viewH = cam.height / cam.zoom
-    const minX = -160
-    const maxX = Math.max(minX, MAP_PX_W + 160 - viewW)
-    const minY = -140
-    const maxY = Math.max(minY, MAP_PX_H + 140 - viewH)
-    cam.scrollX = Phaser.Math.Clamp(cam.scrollX, minX, maxX)
-    cam.scrollY = Phaser.Math.Clamp(cam.scrollY, minY, maxY)
+    // Phaser 3 zooms around the viewport center, so midPoint = scroll + (width/2, height/2)
+    // regardless of zoom. Clamping midPoint lets any studio corner reach viewport center cleanly.
+    const halfW = cam.width * 0.5
+    const halfH = cam.height * 0.5
+    const minScrollX = -CAMERA_CENTER_PAD_X - halfW
+    const maxScrollX = MAP_PX_W + CAMERA_CENTER_PAD_X - halfW
+    const minScrollY = -CAMERA_CENTER_PAD_Y - halfH
+    const maxScrollY = MAP_PX_H + CAMERA_CENTER_PAD_Y - halfH
+    cam.scrollX = Phaser.Math.Clamp(cam.scrollX, minScrollX, maxScrollX)
+    cam.scrollY = Phaser.Math.Clamp(cam.scrollY, minScrollY, maxScrollY)
+  }
+
+  private cancelCameraTransitions() {
+    const cam = this.cameras.main
+    if (!cam) return
+    if (this.followingAgent) {
+      this.releaseCameraFocus(true)
+    } else {
+      cam.stopFollow()
+    }
+    if (cam.panEffect?.isRunning) {
+      cam.panEffect.reset()
+    }
+    if (cam.zoomEffect?.isRunning) {
+      cam.zoomEffect.reset()
+    }
+  }
+
+  private markPhaserPointersWasDrag(val: boolean) {
+    if (this.input?.activePointer) {
+      ;(this.input.activePointer as any).wasDrag = val
+    }
+    if (this.input?.mousePointer) {
+      ;(this.input.mousePointer as any).wasDrag = val
+    }
+  }
+
+  private zoomAtClientPoint(targetZoom: number, clientX: number, clientY: number) {
+    const cam = this.cameras.main
+    const canvas = this.game.canvas
+    if (!cam || !canvas) return
+    const nextZoom = Phaser.Math.Clamp(targetZoom, CAMERA_MIN_ZOOM, CAMERA_MAX_ZOOM)
+    if (Math.abs(nextZoom - cam.zoom) < 0.0005) return
+
+    const rect = canvas.getBoundingClientRect()
+    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * cam.width
+    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * cam.height
+
+    const cx = cam.width * 0.5
+    const cy = cam.height * 0.5
+    const worldX = cam.scrollX + cx + (sx - cx) / cam.zoom
+    const worldY = cam.scrollY + cy + (sy - cy) / cam.zoom
+
+    cam.setZoom(nextZoom)
+    cam.scrollX = worldX - cx - (sx - cx) / nextZoom
+    cam.scrollY = worldY - cy - (sy - cy) / nextZoom
+    this.clampCameraScroll(cam)
+  }
+
+  zoomBy(factor: number) {
+    const cam = this.cameras.main
+    if (!cam) return
+    this.cancelCameraTransitions()
+    this.panVelX = 0
+    this.panVelY = 0
+    const nextZoom = Phaser.Math.Clamp(cam.zoom * factor, CAMERA_MIN_ZOOM, CAMERA_MAX_ZOOM)
+    if (Math.abs(nextZoom - cam.zoom) < 0.001) return
+    cam.zoomTo(nextZoom, 170, 'Cubic.easeOut', true, (_c, progress) => {
+      if (progress === 1) this.clampCameraScroll(cam)
+    })
+  }
+
+  resetZoom() {
+    const cam = this.cameras.main
+    if (!cam) return
+    this.cancelCameraTransitions()
+    this.panVelX = 0
+    this.panVelY = 0
+    cam.zoomTo(1.0, 200, 'Cubic.easeOut', true, (_c, progress) => {
+      if (progress === 1) this.clampCameraScroll(cam)
+    })
   }
 
   private setupObserverCameraControls() {
     const canvas = this.game.canvas
     const cam = this.cameras.main
+    if (!canvas) return
 
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (pointer.button !== 0) return
-      ;(pointer as any).wasDrag = false
-      this.isPointerDown = true
-      this.dragStartX = pointer.x
-      this.dragStartY = pointer.y
-      this.dragLastX = pointer.x
-      this.dragLastY = pointer.y
+    canvas.style.touchAction = 'none'
+
+    const onPointerDown = (ev: PointerEvent) => {
+      // Allow left (0), middle (1), and right (2) mouse drag, plus touch/pen
+      if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 1 && ev.button !== 2) {
+        return
+      }
+      if (ev.button === 1) {
+        ev.preventDefault()
+      }
+
+      this.activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
       this.panVelX = 0
       this.panVelY = 0
-    })
 
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (!this.isPointerDown) return
-      const totalDist = Math.hypot(pointer.x - this.dragStartX, pointer.y - this.dragStartY)
-      if (totalDist > 6) {
-        ;(pointer as any).wasDrag = true
-        canvas?.classList.add('is-dragging')
-        if (this.followingAgent) {
-          this.releaseCameraFocus(true)
-        }
+      if (this.activePointers.size === 1) {
+        this.markPhaserPointersWasDrag(false)
+        this.isPointerDown = true
+        this.isDragging = false
+        this.dragPointerId = ev.pointerId
+        this.dragStartX = ev.clientX
+        this.dragStartY = ev.clientY
+        this.dragLastX = ev.clientX
+        this.dragLastY = ev.clientY
+        this.lastDragMoveAt = performance.now()
+      } else if (this.activePointers.size === 2) {
+        // Two-finger touch pinch-to-zoom + pan
+        this.isPointerDown = false
+        this.dragPointerId = null
+        this.isDragging = true
+        this.markPhaserPointersWasDrag(true)
+        this.cancelCameraTransitions()
+        const pts = Array.from(this.activePointers.values())
+        this.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+        this.lastPinchMidX = (pts[0].x + pts[1].x) * 0.5
+        this.lastPinchMidY = (pts[0].y + pts[1].y) * 0.5
       }
-      const dx = pointer.x - this.dragLastX
-      const dy = pointer.y - this.dragLastY
-      this.dragLastX = pointer.x
-      this.dragLastY = pointer.y
+    }
 
-      if ((pointer as any).wasDrag) {
+    const onPointerMove = (ev: PointerEvent) => {
+      if (!this.activePointers.has(ev.pointerId)) return
+      this.activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+
+      if (this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values())
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+        const midX = (pts[0].x + pts[1].x) * 0.5
+        const midY = (pts[0].y + pts[1].y) * 0.5
+
+        if (this.lastPinchDist > 4 && dist > 4) {
+          cam.scrollX -= (midX - this.lastPinchMidX) / cam.zoom
+          cam.scrollY -= (midY - this.lastPinchMidY) / cam.zoom
+          this.zoomAtClientPoint(cam.zoom * (dist / this.lastPinchDist), midX, midY)
+        }
+        this.lastPinchDist = dist
+        this.lastPinchMidX = midX
+        this.lastPinchMidY = midY
+        return
+      }
+
+      if (!this.isPointerDown || ev.pointerId !== this.dragPointerId) return
+
+      const totalDist = Math.hypot(ev.clientX - this.dragStartX, ev.clientY - this.dragStartY)
+      if (!this.isDragging && totalDist > 4) {
+        this.isDragging = true
+        this.markPhaserPointersWasDrag(true)
+        canvas.classList.add('is-dragging')
+        this.cancelCameraTransitions()
+      }
+
+      const dx = ev.clientX - this.dragLastX
+      const dy = ev.clientY - this.dragLastY
+      this.dragLastX = ev.clientX
+      this.dragLastY = ev.clientY
+
+      if (this.isDragging) {
         const moveX = dx / cam.zoom
         const moveY = dy / cam.zoom
         cam.scrollX -= moveX
         cam.scrollY -= moveY
         this.clampCameraScroll(cam)
-        this.panVelX = moveX
-        this.panVelY = moveY
+        this.panVelX = this.panVelX * 0.4 + moveX * 0.6
+        this.panVelY = this.panVelY * 0.4 + moveY * 0.6
+        this.lastDragMoveAt = performance.now()
       }
-    })
-
-    const endDrag = () => {
-      this.isPointerDown = false
-      canvas?.classList.remove('is-dragging')
     }
-    this.input.on('pointerup', endDrag)
-    this.input.on('pointerout', endDrag)
 
-    this.input.on('wheel', (pointer: Phaser.Input.Pointer, _gos: any, _dx: number, dy: number) => {
-      const oldZoom = cam.zoom
-      const raw = Phaser.Math.Clamp(oldZoom - dy * 0.0009, 0.55, 2.25)
-      const nextZoom = Math.round(raw * 20) / 20
-      if (nextZoom === oldZoom) return
-      const worldBefore = cam.getWorldPoint(pointer.x, pointer.y)
-      cam.setZoom(nextZoom)
-      const worldAfter = cam.getWorldPoint(pointer.x, pointer.y)
-      cam.scrollX += worldBefore.x - worldAfter.x
-      cam.scrollY += worldBefore.y - worldAfter.y
+    const endPointer = (ev: PointerEvent) => {
+      if (!this.activePointers.has(ev.pointerId)) return
+      this.activePointers.delete(ev.pointerId)
+
+      if (ev.pointerId === this.dragPointerId) {
+        if (performance.now() - this.lastDragMoveAt > 90) {
+          this.panVelX = 0
+          this.panVelY = 0
+        }
+        this.isPointerDown = false
+        this.isDragging = false
+        this.dragPointerId = null
+        canvas.classList.remove('is-dragging')
+      }
+
+      if (this.activePointers.size === 1) {
+        const [[remId, remPos]] = Array.from(this.activePointers.entries())
+        this.isPointerDown = true
+        this.isDragging = true
+        this.dragPointerId = remId
+        this.dragLastX = remPos.x
+        this.dragLastY = remPos.y
+        this.lastPinchDist = 0
+      } else if (this.activePointers.size === 0) {
+        this.lastPinchDist = 0
+        canvas.classList.remove('is-dragging')
+      }
+    }
+
+    const onBlur = () => {
+      this.activePointers.clear()
+      this.isPointerDown = false
+      this.isDragging = false
+      this.dragPointerId = null
+      this.lastPinchDist = 0
+      this.panVelX = 0
+      this.panVelY = 0
+      canvas.classList.remove('is-dragging')
+    }
+
+    const onContextMenu = (ev: MouseEvent) => {
+      ev.preventDefault()
+    }
+
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault()
+      this.cancelCameraTransitions()
+      this.panVelX = 0
+      this.panVelY = 0
+
+      const modeScale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 120 : 1
+      const dx = ev.deltaX * modeScale
+      const dy = ev.deltaY * modeScale
+
+      // Two-finger trackpad pan (horizontal deltaX present without pinch ctrlKey)
+      if (!ev.ctrlKey && Math.abs(dx) > 0.5) {
+        cam.scrollX += dx / cam.zoom
+        cam.scrollY += dy / cam.zoom
+        this.clampCameraScroll(cam)
+        return
+      }
+
+      // Shift + vertical wheel -> horizontal pan
+      if (!ev.ctrlKey && ev.shiftKey && Math.abs(dy) > 0.5) {
+        cam.scrollX += dy / cam.zoom
+        this.clampCameraScroll(cam)
+        return
+      }
+
+      // Mouse wheel or trackpad pinch (ctrlKey) -> continuous smooth cursor-anchored zoom
+      const sensitivity = ev.ctrlKey ? 0.0085 : 0.00145
+      const clampedDy = Phaser.Math.Clamp(dy, -220, 220)
+      const factor = Math.exp(-clampedDy * sensitivity)
+      this.zoomAtClientPoint(cam.zoom * factor, ev.clientX, ev.clientY)
+    }
+
+    const onResize = () => {
       this.clampCameraScroll(cam)
-    })
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    canvas.addEventListener('contextmenu', onContextMenu)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', endPointer)
+    window.addEventListener('pointercancel', endPointer)
+    window.addEventListener('blur', onBlur)
+    this.scale.on(Phaser.Scale.Events.RESIZE, onResize)
+
+    this.cleanupCameraListeners = () => {
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('contextmenu', onContextMenu)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', endPointer)
+      window.removeEventListener('pointercancel', endPointer)
+      window.removeEventListener('blur', onBlur)
+      this.scale.off(Phaser.Scale.Events.RESIZE, onResize)
+    }
   }
 
   private maybeStartAutoHuddle() {
@@ -759,9 +1004,7 @@ export default class Game extends Phaser.Scene {
       this.lastCelebrationAt = this.time.now
       this.time.delayedCall(350, () => {
         if (!this.scene?.isActive() || store.getState().studio.officeState.low_power_mode) return
-        if (this.activities?.triggerActivity('victory_party', true) && !this.followingAgent) {
-          this.panToWorld(826, 520)
-        }
+        this.activities?.triggerActivity('victory_party', true)
       })
     }
   }
@@ -821,13 +1064,17 @@ export default class Game extends Phaser.Scene {
   }
 
   fitEntireStudio() {
-    const w = this.cameras.main.width
-    const h = this.cameras.main.height
-    const fitZoom = Math.min(w / MAP_PX_W, h / MAP_PX_H)
-    const snapped = Math.round(Phaser.Math.Clamp(fitZoom, 0.55, 1.5) * 20) / 20
-    this.releaseCameraFocus(true)
-    this.cameras.main.setZoom(snapped)
-    this.cameras.main.pan(MAP_PX_W * 0.5, MAP_PX_H * 0.5, 360, 'Cubic.easeOut', true)
+    const cam = this.cameras.main
+    if (!cam) return
+    const usableW = Math.max(240, cam.width - 40)
+    const usableH = Math.max(240, cam.height - 140)
+    const fitZoom = Math.min(usableW / MAP_PX_W, usableH / MAP_PX_H)
+    const targetZoom = Phaser.Math.Clamp(fitZoom, CAMERA_MIN_ZOOM, 1.5)
+    this.cancelCameraTransitions()
+    this.panVelX = 0
+    this.panVelY = 0
+    cam.zoomTo(targetZoom, 280, 'Cubic.easeOut', true)
+    cam.pan(MAP_PX_W * 0.5, MAP_PX_H * 0.5, 320, 'Cubic.easeOut', true)
   }
 
   private addObjectFromTiled(
@@ -877,7 +1124,9 @@ export default class Game extends Phaser.Scene {
       if (this.cursors.up?.isDown || this.cursors.W?.isDown) ky -= 1
       if (this.cursors.down?.isDown || this.cursors.S?.isDown) ky += 1
       if (kx !== 0 || ky !== 0) {
-        if (this.followingAgent) this.releaseCameraFocus(true)
+        this.cancelCameraTransitions()
+        this.panVelX = 0
+        this.panVelY = 0
         cam.scrollX += kx * step
         cam.scrollY += ky * step
         this.clampCameraScroll(cam)

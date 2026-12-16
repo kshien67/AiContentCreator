@@ -428,7 +428,14 @@ export default function AnalyticsDoctorPanel({
                   ['TikTok', tt.detail, tt.label, tt.color],
                   ['n8n Bridge', n8nChip.detail, n8nChip.label, n8nChip.color],
                   ['Daily Sync Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', doctor.sidecar?.installed ? 'OK' : 'Setup', doctor.sidecar?.installed ? 'success' : 'warning'],
-                  ['Equipped Skills', `${doctor.skills?.equipped_count ?? 0} bound SKILL.md`, (doctor.skills?.equipped_count ?? 0) > 0 ? 'OK' : 'Setup', (doctor.skills?.equipped_count ?? 0) > 0 ? 'success' : 'warning'],
+                  [
+                    'Equipped Skills',
+                    doctor.skills?.all_installed
+                      ? `${doctor.skills.installed_count}/${doctor.skills.equipped_count} SKILL.md installed`
+                      : `${doctor.skills?.installed_count ?? 0}/${doctor.skills?.equipped_count ?? 0} installed (${(doctor.skills?.missing_ids || []).length} missing)`,
+                    doctor.skills?.all_installed ? 'OK' : 'Setup',
+                    doctor.skills?.all_installed ? 'success' : 'warning',
+                  ],
                   ['Studio Assets', `${doctor.assets?.creators_count ?? 0} creators · ${doctor.assets?.ideas_count ?? 0} ideas · ${doctor.assets?.bgm_tracks ?? 0} BGM`, 'OK', 'success'],
                 ]
                 return rows.map(([title, detail, chipLabel, chipColor]) => (

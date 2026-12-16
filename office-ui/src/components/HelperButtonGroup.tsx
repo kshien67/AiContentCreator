@@ -17,9 +17,12 @@ import GroupsIcon from '@mui/icons-material/Groups'
 import VolumeUpIcon from '@mui/icons-material/VolumeUp'
 import VolumeOffIcon from '@mui/icons-material/VolumeOff'
 import CelebrationIcon from '@mui/icons-material/Celebration'
+import AddIcon from '@mui/icons-material/Add'
+import RemoveIcon from '@mui/icons-material/Remove'
 
 import phaserGame from '../PhaserGame'
-import Game from '../scenes/Game'
+import Game, { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from '../scenes/Game'
+import { overlayBridge } from '../services/OverlayBridge'
 import { BackgroundMode } from '../types/BackgroundMode'
 import { toggleBackgroundMode } from '../stores/UserStore'
 import { openWhiteboardDialog } from '../stores/WhiteboardStore'
@@ -245,6 +248,73 @@ const DockIconBtn = styled.button<{ $active?: boolean }>`
   }
 `
 
+const ZoomCluster = styled.div`
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid rgba(235, 202, 152, 0.14);
+  background: var(--studio-surface-raised);
+  overflow: hidden;
+`
+
+const ZoomStepBtn = styled.button`
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--studio-ink-muted);
+  width: 32px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease,
+    transform var(--dur-press) var(--ease-press);
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled) {
+      background: #332c25;
+      color: var(--studio-ink);
+    }
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+    transition-duration: 0ms;
+  }
+
+  &:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+`
+
+const ZoomReadoutBtn = styled.button`
+  appearance: none;
+  border: none;
+  border-left: 1px solid rgba(235, 202, 152, 0.1);
+  border-right: 1px solid rgba(235, 202, 152, 0.1);
+  background: transparent;
+  color: var(--studio-ink);
+  min-width: 46px;
+  height: 100%;
+  padding: 0 6px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: #332c25;
+      color: var(--studio-accent-bright);
+    }
+  }
+`
+
 const Title = styled.h3`
   font-size: 17px;
   margin: 0 0 8px;
@@ -269,6 +339,7 @@ export default function HelperButtonGroup() {
   const [showSimulator, setShowSimulator] = useState(false)
   const [showFunMenu, setShowFunMenu] = useState(false)
   const [sfxEnabled, setSfxEnabled] = useState(() => studioSfx.isEnabled())
+  const [zoomPct, setZoomPct] = useState(115)
 
   const backgroundMode = useAppSelector((state) => state.user.backgroundMode)
   const roomName = useAppSelector((state) => state.studio.roomName)
@@ -280,6 +351,17 @@ export default function HelperButtonGroup() {
 
   useEffect(() => {
     return studioSfx.subscribe(setSfxEnabled)
+  }, [])
+
+  useEffect(() => {
+    let lastPct = 115
+    return overlayBridge.subscribe((snap) => {
+      const nextPct = Math.round((snap.zoom || 1) * 100)
+      if (nextPct !== lastPct) {
+        lastPct = nextPct
+        setZoomPct(nextPct)
+      }
+    })
   }, [])
 
   useEffect(() => {
@@ -433,10 +515,11 @@ export default function HelperButtonGroup() {
         </IconButton>
         <ul style={{ margin: '4px 0', paddingLeft: 18, lineHeight: 1.65 }}>
           <li>
-            <strong>Click &amp; drag</strong> (or WASD / Arrows) to explore the entire studio
+            <strong>Left / Middle / Right click &amp; drag</strong> (or <strong>WASD / Arrows</strong>, or{' '}
+            <strong>2-finger trackpad pan</strong>) to roam freely anywhere in the studio
           </li>
           <li>
-            <strong>Scroll wheel</strong> to zoom in or out at your cursor
+            <strong>Scroll wheel / trackpad pinch</strong> (or <strong>+ / − / 0</strong>) to zoom smoothly from 35% to 350%
           </li>
           <li>
             <strong>Click any top agent chip</strong> to follow (click again to inspect workstation), or{' '}
@@ -526,7 +609,55 @@ export default function HelperButtonGroup() {
           </DockIconBtn>
         </Tooltip>
 
-        <Tooltip title="Fit entire studio map">
+        <ZoomCluster role="group" aria-label="Camera zoom controls">
+          <Tooltip title="Zoom out (−)">
+            <span>
+              <ZoomStepBtn
+                type="button"
+                aria-label="Zoom out"
+                disabled={zoomPct <= Math.round(CAMERA_MIN_ZOOM * 100)}
+                onClick={() => {
+                  studioSfx.play('tap')
+                  const game = phaserGame.scene.keys.game as Game
+                  game?.zoomBy(1 / 1.22)
+                }}
+              >
+                <RemoveIcon style={{ fontSize: 16 }} />
+              </ZoomStepBtn>
+            </span>
+          </Tooltip>
+          <Tooltip title="Reset zoom to 100%">
+            <ZoomReadoutBtn
+              type="button"
+              aria-label={`Current zoom ${zoomPct} percent, click to reset to 100 percent`}
+              onClick={() => {
+                studioSfx.play('tap')
+                const game = phaserGame.scene.keys.game as Game
+                game?.resetZoom()
+              }}
+            >
+              {zoomPct}%
+            </ZoomReadoutBtn>
+          </Tooltip>
+          <Tooltip title="Zoom in (+)">
+            <span>
+              <ZoomStepBtn
+                type="button"
+                aria-label="Zoom in"
+                disabled={zoomPct >= Math.round(CAMERA_MAX_ZOOM * 100)}
+                onClick={() => {
+                  studioSfx.play('tap')
+                  const game = phaserGame.scene.keys.game as Game
+                  game?.zoomBy(1.22)
+                }}
+              >
+                <AddIcon style={{ fontSize: 16 }} />
+              </ZoomStepBtn>
+            </span>
+          </Tooltip>
+        </ZoomCluster>
+
+        <Tooltip title="Fit entire studio map (0)">
           <DockIconBtn
             type="button"
             aria-label="Fit entire studio map"
