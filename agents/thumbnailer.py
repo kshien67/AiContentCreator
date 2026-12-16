@@ -25,7 +25,7 @@ from typing import Any, Optional
 from PIL import Image, ImageDraw, ImageFont
 
 from agents import state_manager
-from core import llm_client, paths
+from core import brand_kit, llm_client, paths
 from core.jsonstore import now_iso, write_json
 from core.schemas import AgentStatus, EdlDocument
 
@@ -39,8 +39,15 @@ MIN_LAPLACIAN_VAR = 60.0
 
 
 # ------------------------------------------------------------------ Font Loader
-def _load_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _load_bold_font(
+    size: int,
+    font_name: Optional[str] = None,
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates: list[Path] = []
+    if font_name:
+        resolved = brand_kit.resolve_font_path(font_name)
+        if resolved is not None:
+            candidates.append(resolved)
     if paths.FONTS_DIR.is_dir():
         candidates.extend(sorted(paths.FONTS_DIR.glob("*.ttf")))
         candidates.extend(sorted(paths.FONTS_DIR.glob("*.otf")))
@@ -236,6 +243,7 @@ def render_cover_image(
     out_path: Path,
     pill_bg: tuple[int, int, int, int] = (229, 155, 62, 242),
     pill_fg: tuple[int, int, int, int] = (21, 18, 16, 255),
+    font_name: Optional[str] = None,
 ) -> Path:
     """Render a 1080x1920 cover with subtle dark gradient & 3–5 word bold headline inside center 1080x1080 square."""
     with Image.open(frame_path) as src:
@@ -272,8 +280,8 @@ def render_cover_image(
     draw = ImageDraw.Draw(img)
 
     # Wrap bold 3-5 word headline inside x=80..1000, centered around y=1120 (safe square center!)
-    headline_font = _load_bold_font(88)
-    pill_font = _load_bold_font(36)
+    headline_font = _load_bold_font(88, font_name=font_name)
+    pill_font = _load_bold_font(36, font_name=font_name)
 
     wrapped_lines = textwrap.wrap(headline.upper(), width=14) or [headline.upper()]
     wrapped_lines = wrapped_lines[:3]
@@ -455,11 +463,19 @@ Return STRICT JSON:
         cover_a_out = out_dir / "cover_a.jpg"
         cover_b_out = out_dir / "cover_b.jpg"
 
+        bk = brand_kit.get_brand_kit()
+        pill_bg_a = brand_kit.hex_to_rgba(bk["pill_bg_hex"], alpha=242)
+        pill_fg_a = brand_kit.hex_to_rgba(bk["pill_fg_hex"], alpha=255)
+        brand_font = str(bk.get("font_name") or "").strip() or None
+
         render_cover_image(
             chosen["path"],
             headline,
             cost_time_pill=pill,
             out_path=cover_a_ws,
+            pill_bg=pill_bg_a,
+            pill_fg=pill_fg_a,
+            font_name=brand_font,
         )
         shutil.copy2(cover_a_ws, cover_a_out)
         shutil.copy2(cover_a_ws, cover_jpg)
@@ -471,6 +487,7 @@ Return STRICT JSON:
             out_path=cover_b_ws,
             pill_bg=(111, 184, 138, 242),
             pill_fg=(18, 20, 17, 255),
+            font_name=brand_font,
         )
         shutil.copy2(cover_b_ws, cover_b_out)
 
@@ -510,6 +527,9 @@ Return STRICT JSON:
             "variant_b_frame": chosen_b["filename"],
             "variant_b_headline": headline_b,
             "safe_square": {"x": [0, 1080], "y": [SAFE_TOP, SAFE_BOTTOM]},
+            "brand_kit_preset": bk["preset"],
+            "pill_bg_hex": bk["pill_bg_hex"],
+            "pill_fg_hex": bk["pill_fg_hex"],
             "llm_provider": provider,
             "reason": reason,
             "candidates_evaluated": len(raw_frames),

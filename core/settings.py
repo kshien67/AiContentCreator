@@ -40,6 +40,23 @@ DEFAULTS: dict[str, Any] = {
     "telegram": {"bot_token": "", "chat_id": "", "status_debounce_sec": 3},
     "instagram": {"ig_user_id": "", "access_token": "", "graph_api_version": "v23.0",
                   "publish_poll_interval_sec": 10, "publish_poll_timeout_sec": 600},
+    "youtube": {
+        "enabled": False,
+        "client_id": "",
+        "client_secret": "",
+        "refresh_token": "",
+        "privacy_status": "public",
+        "category_id": "26",
+    },
+    "tiktok": {
+        "enabled": False,
+        "access_token": "",
+        "open_id": "",
+        "privacy_level": "PUBLIC_TO_EVERYONE",
+        "disable_duet": False,
+        "disable_stitch": False,
+        "disable_comment": False,
+    },
     "storage": {
         "provider": "r2",
         "r2": {"account_id": "", "access_key_id": "", "secret_access_key": "",
@@ -149,11 +166,14 @@ def require(dotted: str) -> Any:
 def redact_secret(text: str) -> str:
     """Strip configured tokens/keys and query access_token params from log/error strings."""
     cleaned = str(text or "")
-    cleaned = re.sub(r"(access_token=)[^&\s\"']+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(access_token=|refresh_token=|client_secret=)[^&\s\"']+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
     for key_path in (
         "gemini.api_key",
         "instagram.access_token",
+        "youtube.client_secret",
+        "youtube.refresh_token",
+        "tiktok.access_token",
         "storage.r2.secret_access_key",
         "storage.r2.access_key_id",
         "storage.supabase.service_key",

@@ -13,12 +13,15 @@ import GridOnIcon from '@mui/icons-material/GridOn'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import SaveIcon from '@mui/icons-material/Save'
 import EditIcon from '@mui/icons-material/Edit'
+import PaletteIcon from '@mui/icons-material/Palette'
+import SendIcon from '@mui/icons-material/Send'
 import MovieCreationIcon from '@mui/icons-material/MovieCreation'
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
 
 import { studioSfx } from '../services/StudioSfx'
 import { extractApiError } from '../util'
+import BrandKitPanel from './BrandKitPanel'
 
 const ReviewLayout = styled.div`
   flex: 1;
@@ -82,6 +85,28 @@ export interface EdlDraft {
   cuts: EdlCutDraft[]
 }
 
+export type DistributePlatform = 'instagram' | 'youtube_shorts' | 'tiktok'
+
+const DISTRIBUTE_TARGETS: Array<{ id: DistributePlatform; label: string; short: string }> = [
+  { id: 'instagram', label: 'Instagram', short: 'IG' },
+  { id: 'youtube_shorts', label: 'YouTube Shorts', short: 'YT Shorts' },
+  { id: 'tiktok', label: 'TikTok', short: 'TikTok' },
+]
+
+export interface PlatformDistributionResult {
+  ok?: boolean
+  status?: string
+  url?: string
+  error?: string
+}
+
+export interface OutputDistributionState {
+  ok?: boolean
+  dry_run?: boolean
+  results?: Record<string, PlatformDistributionResult>
+  receipt_path?: string
+}
+
 export interface OutputProjectItem {
   project: string
   status: string
@@ -109,6 +134,7 @@ export interface OutputProjectItem {
     updated_at?: string
     variants?: Partial<Record<'A' | 'B', CoverVariantMeta>>
   } | null
+  distribution?: OutputDistributionState | null
   reel_url: string | null
   cover_url: string | null
   cover_a_url?: string | null
@@ -153,6 +179,10 @@ export default function ReelReviewPanel({
   const [reelBust, setReelBust] = useState<number>(() => Date.now())
   const [captionDraft, setCaptionDraft] = useState('')
   const [savingCaption, setSavingCaption] = useState(false)
+  const [brandKitOpen, setBrandKitOpen] = useState(false)
+  const [selectedPlatforms, setSelectedPlatforms] = useState<DistributePlatform[]>(['instagram'])
+  const [distributing, setDistributing] = useState<'dry' | 'live' | null>(null)
+  const [latestDistribution, setLatestDistribution] = useState<Record<string, OutputDistributionState>>({})
   const [edlOpen, setEdlOpen] = useState(false)
   const [edlLoading, setEdlLoading] = useState(false)
   const [edlSaving, setEdlSaving] = useState<'save' | 'rerender' | null>(null)
@@ -252,6 +282,70 @@ export default function ReelReviewPanel({
     studioSfx.play('tap')
     if (next && !edlDraft && !edlLoading) {
       await loadEdlForSelected(selected.project)
+    }
+  }
+
+  const handleToggleBrandKit = () => {
+    studioSfx.play('tap')
+    setBrandKitOpen((prev) => !prev)
+  }
+
+  const handleTogglePlatform = (platform: DistributePlatform) => {
+    studioSfx.play('tap')
+    setSelectedPlatforms((prev) =>
+      prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
+    )
+  }
+
+  const handleDistribute = async (dryRun: boolean) => {
+    if (!selected || distributing || selectedPlatforms.length === 0) return
+    setDistributing(dryRun ? 'dry' : 'live')
+    studioSfx.play('tap')
+    try {
+      const res = await fetch(
+        `/api/outputs/${encodeURIComponent(selected.project)}/distribute`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            platforms: selectedPlatforms,
+            dry_run: dryRun,
+            immediate: true,
+          }),
+        }
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'Distribution request failed'))
+
+      const distPayload: OutputDistributionState = {
+        ok: Boolean(data.ok),
+        dry_run: Boolean(data.dry_run),
+        results: data.results || {},
+        receipt_path: data.receipt_path,
+      }
+      setLatestDistribution((prev) => ({
+        ...prev,
+        [selected.project]: distPayload,
+      }))
+
+      if (data.ok) {
+        studioSfx.play('saved')
+        onNotice(
+          `${selected.project}: ${dryRun ? 'dry-run distribution passed' : 'distributed'} (${selectedPlatforms.join(', ')})`
+        )
+      } else {
+        const failed = Object.entries(distPayload.results || {})
+          .filter(([, info]) => info && info.ok === false)
+          .map(([k, info]) => `${k}: ${info.error || info.status || 'failed'}`)
+        onNotice(
+          `Error: Distribution failed — ${failed.length > 0 ? failed.join('; ') : 'check platform setup'}`
+        )
+      }
+      await loadOutputs()
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setDistributing(null)
     }
   }
 
@@ -514,6 +608,7 @@ export default function ReelReviewPanel({
           flexDirection: 'column',
           gap: 14,
           overflowY: 'auto',
+          overflowX: 'hidden',
         }}
       >
         {!selected ? (
@@ -539,6 +634,15 @@ export default function ReelReviewPanel({
                   onClick={handleToggleEdlEditor}
                 >
                   {edlOpen ? 'Hide EDL Editor' : 'Edit EDL & Re-render'}
+                </Button>
+                <Button
+                  size="small"
+                  variant={brandKitOpen ? 'contained' : 'outlined'}
+                  color="secondary"
+                  startIcon={<PaletteIcon />}
+                  onClick={handleToggleBrandKit}
+                >
+                  {brandKitOpen ? 'Hide Brand Kit' : 'Brand Kit'}
                 </Button>
                 <Button
                   size="small"
@@ -571,6 +675,8 @@ export default function ReelReviewPanel({
                 {selected.qa_error}
               </Alert>
             )}
+
+            {brandKitOpen && <BrandKitPanel onNotice={onNotice} />}
 
             {/* Video & Cover side-by-side in crisp 9:16 frames */}
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -741,7 +847,7 @@ export default function ReelReviewPanel({
               </div>
 
               {/* Metadata + Caption box */}
-              <div style={{ flex: '1 1 250px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ flex: '1 1 250px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div
                   style={{
                     background: 'var(--studio-surface-raised)',
@@ -827,6 +933,113 @@ export default function ReelReviewPanel({
                 </div>
               </div>
             </div>
+
+            {/* Multi-Platform Publish Targets */}
+            {(() => {
+              const activeDist = latestDistribution[selected.project] ?? selected.distribution ?? null
+              const distResults = activeDist?.results ? Object.entries(activeDist.results) : []
+              const labelFor = (key: string) =>
+                DISTRIBUTE_TARGETS.find((t) => t.id === key)?.short || key.toUpperCase()
+              return (
+                <div
+                  style={{
+                    background: 'var(--studio-surface-raised)',
+                    borderRadius: 10,
+                    padding: '10px 12px',
+                    border: '1px solid var(--studio-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 12.5 }}>Multi-Platform Publish Targets</strong>
+                      {DISTRIBUTE_TARGETS.map((target) => {
+                        const checked = selectedPlatforms.includes(target.id)
+                        return (
+                          <Chip
+                            key={target.id}
+                            size="small"
+                            clickable
+                            label={target.label}
+                            color={checked ? 'primary' : 'default'}
+                            variant={checked ? 'filled' : 'outlined'}
+                            aria-pressed={checked}
+                            onClick={() => handleTogglePlatform(target.id)}
+                          />
+                        )
+                      })}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<CheckCircleOutlineIcon />}
+                        disabled={distributing !== null || selectedPlatforms.length === 0}
+                        onClick={() => handleDistribute(true)}
+                      >
+                        {distributing === 'dry' ? 'Running Dry-Run...' : 'Distribute (Dry-Run)'}
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="secondary"
+                        startIcon={<SendIcon />}
+                        disabled={distributing !== null || selectedPlatforms.length === 0}
+                        onClick={() => handleDistribute(false)}
+                      >
+                        {distributing === 'live' ? 'Distributing...' : 'Distribute Selected'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {distResults.length > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <span style={{ color: 'var(--studio-ink-muted)', fontWeight: 600 }}>
+                        {activeDist?.dry_run ? 'Last Dry-Run:' : 'Distribution:'}
+                      </span>
+                      {distResults.map(([platformKey, info]) => {
+                        const statusText =
+                          info?.status ||
+                          (info?.ok === true ? 'ok' : info?.ok === false ? 'error' : 'pending')
+                        const chipColor: 'success' | 'error' | 'info' =
+                          info?.ok === true ? 'success' : info?.ok === false ? 'error' : 'info'
+                        const titleText = info?.error || info?.url || statusText
+                        return (
+                          <Chip
+                            key={platformKey}
+                            size="small"
+                            color={chipColor}
+                            variant="outlined"
+                            title={titleText}
+                            label={`${labelFor(platformKey)}: ${statusText}`}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {edlOpen && (
               <div

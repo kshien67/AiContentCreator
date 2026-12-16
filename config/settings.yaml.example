@@ -40,6 +40,23 @@ instagram:                          # Meta Graph API (Creator/Business account l
   publish_poll_interval_sec: 10
   publish_poll_timeout_sec: 600
 
+youtube:                            # YouTube Data API v3 (OAuth2 refresh token for Shorts)
+  enabled: false
+  client_id: ""
+  client_secret: ""
+  refresh_token: ""
+  privacy_status: "public"          # public | unlisted | private
+  category_id: "26"                 # 26 = Howto & Style
+
+tiktok:                             # TikTok Content Posting API v2
+  enabled: false
+  access_token: ""
+  open_id: ""
+  privacy_level: "PUBLIC_TO_EVERYONE"  # PUBLIC_TO_EVERYONE | MUTUAL_FOLLOW_FRIENDS | SELF_ONLY | FOLLOWER_OF_CREATOR
+  disable_duet: false
+  disable_stitch: false
+  disable_comment: false
+
 storage:                            # temporary public HTTPS URLs for Meta to fetch media
   provider: "r2"                    # r2 | supabase
   r2:

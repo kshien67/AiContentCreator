@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents import state_manager
-from core import media, paths, settings
+from core import brand_kit, media, paths, settings
 from core.schemas import AgentStatus, EdlCut, EdlDocument
 
 log = logging.getLogger("simmer.devon")
@@ -178,23 +178,28 @@ def build_ass_subtitles(
     *,
     whisper_segments: Optional[list[Any]] = None,
     caption_style: Optional[str] = None,
+    brand: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Write Instagram-safe `.ass` captions (1080x1920, MarginV=520 safely clear of bottom 22% UI)."""
     style_mode = (caption_style or str(settings.get("editor.caption_style", "karaoke") or "karaoke")).strip().lower()
     if style_mode not in {"karaoke", "classic"}:
         style_mode = "karaoke"
 
+    bk = brand if brand is not None else brand_kit.get_brand_kit()
+    font_name = str(bk.get("font_name") or "Arial").strip().replace(",", " ") or "Arial"
+    highlight_ass = brand_kit.hex_to_ass_bgr(str(bk.get("caption_highlight_hex") or "#F5BA68"))
+    base_ass = brand_kit.hex_to_ass_bgr(str(bk.get("caption_base_hex") or "#F7F1E5"))
+
     # Bottom 22% of 1920px = 422.4px -> MarginV=520 places baseline at y=1400px (clear of bottom UI & top 15%)
     if style_mode == "karaoke":
-        # ASS colors are &HAABBGGRR: golden amber #F5BA68 -> &H0068BAF5; warm cream #F7F1E5 -> &H00E5F1F7
         styles_block = (
-            "Style: Hook,Arial,54,&H0068BAF5,&H00FFFFFF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
-            "Style: Beat,Arial,48,&H0068BAF5,&H00E5F1F7,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
+            f"Style: Hook,{font_name},54,{highlight_ass},&H00FFFFFF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
+            f"Style: Beat,{font_name},48,{highlight_ass},{base_ass},&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
         )
     else:
         styles_block = (
-            "Style: Hook,Arial,54,&H00FFFFFF,&H0000A5FF,&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
-            "Style: Beat,Arial,48,&H00E5F1F7,&H0000A5FF,&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
+            f"Style: Hook,{font_name},54,&H00FFFFFF,{highlight_ass},&H0012100E,&H9612100E,-1,0,0,0,100,100,0.5,0,1,5,2,2,88,88,560,1\n"
+            f"Style: Beat,{font_name},48,{base_ass},{highlight_ass},&H00151210,&H8C151210,-1,0,0,0,100,100,0.3,0,1,4,2,2,88,88,520,1"
         )
 
     header = f"""[Script Info]
@@ -266,6 +271,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         "path": str(out_path),
         "mode": mode,
         "caption_style": style_mode,
+        "font_name": font_name,
         "cues_count": len(dialogues),
         "margin_v": 520,
         "safe_zone_verified": True,
@@ -450,6 +456,39 @@ def _build_cut_command(
     ]
 
 
+def _escape_drawtext_value(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace("%", "\\%")
+    )
+
+
+def _build_watermark_filter(bk: dict[str, Any]) -> Optional[str]:
+    wm = bk.get("watermark") or {}
+    text = str(wm.get("text") or "").strip()
+    if not wm.get("enabled") or not text:
+        return None
+    pos = wm.get("position", "top_right")
+    x_expr = "w-tw-36" if pos == "top_right" else "36"
+    opacity = max(0.05, min(0.85, float(wm.get("opacity", 0.45))))
+    shadow_op = min(0.65, round(opacity * 1.1, 2))
+    font_name = str(bk.get("font_name") or "Arial").strip() or "Arial"
+    font_path = brand_kit.resolve_font_path(font_name)
+    if font_path is not None:
+        esc_font = str(font_path).replace("\\", "/").replace(":", "\\:")
+        font_part = f"fontfile='{esc_font}':"
+    else:
+        font_part = f"font='{_escape_drawtext_value(font_name)}':"
+    esc_text = _escape_drawtext_value(text)
+    return (
+        f"drawtext={font_part}text='{esc_text}':x={x_expr}:y=54:fontsize=28:"
+        f"fontcolor=white@{opacity:.2f}:shadowcolor=black@{shadow_op:.2f}:shadowx=2:shadowy=2"
+    )
+
+
 def _build_master_command(
     ffmpeg: str,
     assembled_rel: str,
@@ -458,46 +497,84 @@ def _build_master_command(
     out_master: Path,
     *,
     voiceover_path: Optional[Path] = None,
+    brand_kit_cfg: Optional[dict[str, Any]] = None,
+    sfx_path: Optional[Path] = None,
+    sfx_join_times: Optional[list[float]] = None,
 ) -> list[str]:
     crf = str(settings.get("editor.crf", 20))
     preset = str(settings.get("editor.preset", "medium") or "medium")
     duck_db = float(settings.get("editor.bgm_duck_db", -20))
     duck_db = max(-22.0, min(-18.0, duck_db))
+    bk = brand_kit_cfg if brand_kit_cfg is not None else brand_kit.get_brand_kit()
 
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", assembled_rel]
-    vf_args = ["-vf", f"ass={captions_rel}"] if captions_rel else []
 
-    if voiceover_path is not None and bgm_path is not None:
-        cmd.extend(["-i", str(voiceover_path), "-stream_loop", "-1", "-i", str(bgm_path)])
-        af = (
-            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-14dB[asmr];"
-            f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0dB[vo];"
-            f"[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-22dB[bgm];"
-            f"[asmr][vo][bgm]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[aout]"
-        )
-        cmd.extend(vf_args)
-        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
-    elif voiceover_path is not None:
+    vf_filters: list[str] = []
+    if captions_rel:
+        vf_filters.append(f"ass={captions_rel}")
+    wm_filter = _build_watermark_filter(bk)
+    if wm_filter:
+        vf_filters.append(wm_filter)
+    vf_args = ["-vf", ",".join(vf_filters)] if vf_filters else []
+
+    filter_parts: list[str] = []
+    bus_labels: list[str] = ["[asmr]"]
+    next_idx = 1
+
+    if voiceover_path is not None:
         cmd.extend(["-i", str(voiceover_path)])
-        af = (
-            "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-14dB[asmr];"
-            "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0dB[vo];"
-            "[asmr][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        filter_parts.append(
+            f"[{next_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0dB[vo]"
         )
-        cmd.extend(vf_args)
-        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
-    elif bgm_path is not None:
+        bus_labels.append("[vo]")
+        next_idx += 1
+
+    if bgm_path is not None:
         cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
-        af = (
-            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[asmr];"
-            f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={duck_db}dB[bgm];"
-            f"[asmr][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        bgm_vol = -22 if voiceover_path is not None else duck_db
+        filter_parts.append(
+            f"[{next_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={bgm_vol}dB[bgm]"
         )
-        cmd.extend(vf_args)
-        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
-    else:
+        bus_labels.append("[bgm]")
+        next_idx += 1
+
+    join_list = [float(t) for t in (sfx_join_times or []) if float(t) > 0.0]
+    if sfx_path is not None and join_list:
+        sfx_vol_db = float((bk.get("transition_sfx") or {}).get("volume_db", -16.0))
+        cmd.extend(["-i", str(sfx_path)])
+        filter_parts.append(
+            f"[{next_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={sfx_vol_db}dB[sfx_src]"
+        )
+        next_idx += 1
+        join_ms = [max(0, int(round((t - 0.05) * 1000))) for t in join_list]
+        if len(join_ms) == 1:
+            filter_parts.append(f"[sfx_src]adelay={join_ms[0]}|{join_ms[0]}[sfx]")
+        else:
+            split_outs = "".join(f"[sfx_in{i}]" for i in range(len(join_ms)))
+            filter_parts.append(f"[sfx_src]asplit={len(join_ms)}{split_outs}")
+            delayed_labels: list[str] = []
+            for i, ms in enumerate(join_ms):
+                lbl = f"[sfx_d{i}]"
+                filter_parts.append(f"[sfx_in{i}]adelay={ms}|{ms}{lbl}")
+                delayed_labels.append(lbl)
+            filter_parts.append(
+                f"{''.join(delayed_labels)}amix=inputs={len(join_ms)}:duration=longest:dropout_transition=0:normalize=0[sfx]"
+            )
+        bus_labels.append("[sfx]")
+
+    if len(bus_labels) == 1:
         cmd.extend(vf_args)
         cmd.extend(["-map", "0:v:0", "-map", "0:a:0"])
+    else:
+        asmr_vol = ",volume=-14dB" if voiceover_path is not None else ""
+        asmr_part = f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{asmr_vol}[asmr]"
+        filter_parts.insert(0, asmr_part)
+        filter_parts.append(
+            f"{''.join(bus_labels)}amix=inputs={len(bus_labels)}:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        af = ";".join(filter_parts)
+        cmd.extend(vf_args)
+        cmd.extend(["-filter_complex", af, "-map", "0:v:0", "-map", "[aout]"])
 
     cmd.extend(
         [
@@ -587,22 +664,76 @@ def render_reel(
 
         clip_paths: dict[str, Path] = {}
         clip_audio: dict[str, bool] = {}
+        clip_durations: dict[str, float] = {}
         for cut in edl.cuts:
             if cut.clip not in clip_paths:
                 cpath = _resolve_clip_path(cut.clip, inbox_dir)
                 clip_paths[cut.clip] = cpath
-                clip_audio[cut.clip] = bool(media.probe_video(cpath).get("has_audio", False)) if not dry_run else True
+                if not dry_run:
+                    pinfo = media.probe_video(cpath)
+                    clip_audio[cut.clip] = bool(pinfo.get("has_audio", False))
+                    clip_durations[cut.clip] = float(pinfo.get("duration_sec") or 0.0)
+                else:
+                    clip_audio[cut.clip] = True
+                    clip_durations[cut.clip] = 0.0
 
+        bk = brand_kit.get_brand_kit()
         bgm_track = _find_bgm_track()
+
+        cuts_to_render = list(edl.cuts)
+        beat_cfg = bk.get("beat_sync") or {}
+        beats_detected: list[float] = []
+        snapped_cuts_count = 0
+        if beat_cfg.get("enabled") and bgm_track is not None:
+            beats_detected = brand_kit.detect_bgm_beats(bgm_track)
+            if beats_detected:
+                cuts_to_render, snapped_cuts_count = brand_kit.snap_cuts_to_beats(
+                    cuts_to_render,
+                    beats_detected,
+                    max_snap_sec=float(beat_cfg.get("max_snap_sec", 0.25)),
+                    min_cut_sec=float(beat_cfg.get("min_cut_sec", 0.8)),
+                )
+                if not dry_run:
+                    clamped_cuts: list[EdlCut] = []
+                    for c in cuts_to_render:
+                        cdur = clip_durations.get(c.clip, 0.0)
+                        if cdur > 0.0 and c.end_sec > cdur:
+                            c = c.model_copy(update={"end_sec": round(max(c.start_sec + 0.2, cdur), 3)})
+                        clamped_cuts.append(c)
+                    cuts_to_render = clamped_cuts
+
+        effective_edl = edl.model_copy(update={"cuts": cuts_to_render})
+        cut_join_times: list[float] = []
+        join_cursor = 0.0
+        for c in cuts_to_render[:-1]:
+            join_cursor += max(0.2, c.end_sec - c.start_sec)
+            cut_join_times.append(round(join_cursor, 3))
+
+        sfx_cfg = bk.get("transition_sfx") or {}
+        sfx_enabled = bool(sfx_cfg.get("enabled", False))
+        sfx_style = str(sfx_cfg.get("style") or "none")
+        sfx_path: Optional[Path] = None
+        sfx_joins: list[float] = []
+        if sfx_enabled and sfx_style != "none" and cut_join_times:
+            custom_sfx = paths.SFX_DIR / f"{sfx_style}.wav"
+            if custom_sfx.is_file():
+                sfx_path = custom_sfx
+            elif sfx_style in brand_kit.SFX_STYLES:
+                sfx_path = brand_kit.ensure_transition_sfx(sfx_style, ws_dir / f"sfx_{sfx_style}.wav")
+            if sfx_path is not None:
+                sfx_joins = cut_join_times
+
         ass_path = ws_dir / "captions.ass"
         vo_wav = ws_dir / "voiceover.wav"
         voiceover_track: Optional[Path] = (
-            synthesize_voiceover(edl, vo_wav, dry_run=True) if (dry_run and resolved_audio_mode == "tts_bgm") else None
+            synthesize_voiceover(effective_edl, vo_wav, dry_run=True)
+            if (dry_run and resolved_audio_mode == "tts_bgm")
+            else None
         )
         cut_files: list[Path] = []
         planned_commands: list[list[str]] = []
 
-        for idx, cut in enumerate(edl.cuts):
+        for idx, cut in enumerate(cuts_to_render):
             cut_out = cuts_dir / f"cut_{idx:02d}.mp4"
             cut_files.append(cut_out)
             cmd = _build_cut_command(
@@ -644,20 +775,26 @@ def render_reel(
             bgm_track,
             final_mp4,
             voiceover_path=voiceover_track,
+            brand_kit_cfg=bk,
+            sfx_path=sfx_path,
+            sfx_join_times=sfx_joins,
         )
         planned_commands.append(master_cmd)
 
+        wm_active = bool((bk.get("watermark") or {}).get("enabled") and str((bk.get("watermark") or {}).get("text") or "").strip())
+
         if dry_run:
             cap_info = build_ass_subtitles(
-                edl,
+                effective_edl,
                 ass_path,
                 whisper_segments=None,
                 caption_style=resolved_caption_style,
+                brand=bk,
             )
             state_manager.set_agent_status(
                 "devon",
                 AgentStatus.DONE,
-                f"Dry-run FFmpeg validation passed ({len(edl.cuts)} cuts, {resolved_caption_style})",
+                f"Dry-run FFmpeg validation passed ({len(cuts_to_render)} cuts, {resolved_caption_style})",
                 100,
                 project=project,
                 output_files=[f"workspace/{project}/captions.ass"],
@@ -669,23 +806,36 @@ def render_reel(
                 "dry_run": True,
                 "project": project,
                 "ffmpeg": ffmpeg_cmd_bin,
-                "cuts_count": len(edl.cuts),
+                "cuts_count": len(cuts_to_render),
                 "bgm_track": str(bgm_track) if bgm_track else None,
                 "audio_mode": resolved_audio_mode,
                 "caption_style": resolved_caption_style,
                 "voiceover_track": str(voiceover_track) if voiceover_track else None,
                 "captions": cap_info,
+                "brand_kit_preset": bk["preset"],
+                "watermark_enabled": wm_active,
+                "beat_sync": {
+                    "enabled": bool(beat_cfg.get("enabled")),
+                    "beats_detected": len(beats_detected),
+                    "snapped_cuts": snapped_cuts_count,
+                },
+                "transition_sfx": {
+                    "enabled": sfx_enabled,
+                    "style": sfx_style,
+                    "joins_count": len(sfx_joins),
+                },
+                "master_command": master_cmd,
                 "commands_planned": len(planned_commands),
                 "elapsed_sec": round(time.monotonic() - started, 2),
             }
 
         # Stage 1: Render each cut deterministically (15% -> 65%)
-        for idx, cmd in enumerate(planned_commands[: len(edl.cuts)]):
-            pct = 15 + int(((idx + 1) / max(1, len(edl.cuts))) * 50)
+        for idx, cmd in enumerate(planned_commands[: len(cuts_to_render)]):
+            pct = 15 + int(((idx + 1) / max(1, len(cuts_to_render))) * 50)
             state_manager.set_agent_status(
                 "devon",
                 AgentStatus.WORKING,
-                f"Rendering cut {idx + 1}/{len(edl.cuts)} ({edl.cuts[idx].framing})",
+                f"Rendering cut {idx + 1}/{len(cuts_to_render)} ({cuts_to_render[idx].framing})",
                 pct,
                 project=project,
             )
@@ -703,7 +853,7 @@ def render_reel(
 
         # Stage 2B: Hybrid captions + optional offline TTS voiceover (78%)
         if resolved_audio_mode == "tts_bgm":
-            voiceover_track = synthesize_voiceover(edl, vo_wav, dry_run=False)
+            voiceover_track = synthesize_voiceover(effective_edl, vo_wav, dry_run=False)
             master_cmd = _build_master_command(
                 ffmpeg_cmd_bin,
                 "assembled.mp4",
@@ -711,15 +861,19 @@ def render_reel(
                 bgm_track,
                 final_mp4,
                 voiceover_path=voiceover_track,
+                brand_kit_cfg=bk,
+                sfx_path=sfx_path,
+                sfx_join_times=sfx_joins,
             )
 
         whisper_src = voiceover_track if (voiceover_track is not None and voiceover_track.is_file()) else assembled_mp4
         whisper_segs = _transcribe_whisper_segments(whisper_src) if use_whisper else []
         cap_info = build_ass_subtitles(
-            edl,
+            effective_edl,
             ass_path,
             whisper_segments=whisper_segs or None,
             caption_style=resolved_caption_style,
+            brand=bk,
         )
 
         # Stage 2C: Final burn + audio mix + +faststart master export (85% -> 100%)
@@ -764,6 +918,18 @@ def render_reel(
             "caption_style": resolved_caption_style,
             "voiceover_track": str(voiceover_track) if voiceover_track else None,
             "captions": cap_info,
+            "brand_kit_preset": bk["preset"],
+            "watermark_enabled": wm_active,
+            "beat_sync": {
+                "enabled": bool(beat_cfg.get("enabled")),
+                "beats_detected": len(beats_detected),
+                "snapped_cuts": snapped_cuts_count,
+            },
+            "transition_sfx": {
+                "enabled": sfx_enabled,
+                "style": sfx_style,
+                "joins_count": len(sfx_joins),
+            },
             "elapsed_sec": round(time.monotonic() - started, 2),
         }
     except Exception as exc:

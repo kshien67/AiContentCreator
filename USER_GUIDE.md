@@ -180,9 +180,21 @@ While Devon runs FFmpeg, the Virtual Office automatically enters **Low-power ren
 2. Watch `final_reel.mp4` and toggle **`1080×1080 grid`** to confirm Chloe's bold headline sits cleanly inside the center square.
 3. Compare **Variant A** vs **Variant B** covers and activate the stronger one.
 4. Edit the **IG Caption** if needed (must stay under `2,200` chars — max `2,199`) and click **Save Caption**, or open **Edit EDL & Re-render** to tweak hook text, cut order, `Karaoke`/`Classic` subtitles, or `ASMR + BGM`/`Local TTS + BGM` audio.
-5. Either schedule it in the **Calendar** tab for `18:30`, or click **Approve & Publish** right away:
+5. Either schedule it in the **Calendar** tab for `18:30`, click **Approve & Publish** for Instagram, or use the **Multi-Platform Publish Targets** strip (`Instagram`, `YouTube Shorts`, `TikTok`) to run **Distribute (Dry-Run)** or **Distribute Selected**:
    - **Maya** runs the mandatory **Pre-Flight QA Gate** (`1080×1920`, `8s–89s`, `< 100 MB`, non-silent audio track, valid `cover.jpg`, caption `< 2,200` chars).
-   - Once Instagram confirms publish, Maya cleans up temporary storage, increments `config/series_state.json`, sends the **Work Completion Report** with cover photo + live URL to Telegram, and the Virtual Office team celebrates with a **Victory Party**!
+   - Once publish completes, Maya cleans up temporary storage, increments `config/series_state.json`, sends the **Work Completion Report** with cover photo + live URL to Telegram, and the Virtual Office team celebrates with a **Victory Party**!
+
+### Brand Kit & Audio Polish Customization (Review Hub)
+Click **Brand Kit** beside **Edit EDL & Re-render** inside the **Review hub** tab to open the live Brand Kit editor (`config/brand_kit.json`):
+- **Presets & Typography**: Pick a studio preset (**Warm Copper**, **Clean Minimal**, or **Midnight Chef**) and choose your caption/cover font.
+- **Colors & Live Preview**: Customize **Caption Highlight**, **Caption Base**, **Cover Pill BG**, and **Cover Pill Text** with live color pickers while inspecting the mini caption + cover pill preview swatch.
+- **Watermark, SFX & Beat-Snapping**: Toggle a corner watermark (`Top Right` / `Top Left`, custom text & opacity), pick cut **Transition SFX** (`Whoosh Sizzle`, `Crisp Pop`, `Subtle Chime`, or `None`) + volume dB, and enable **BGM Beat-Snapping**, then click **Save Brand Kit** before your next render or re-render.
+
+### Multi-Platform Distribution (Instagram, YouTube Shorts & TikTok)
+Under the video/cover preview in **Review hub**, use **Multi-Platform Publish Targets** to ship one Reel across channels:
+- **Select Targets**: Toggle **Instagram** (selected by default), **YouTube Shorts**, and/or **TikTok** chips.
+- **Dry-Run & Live Distribute**: Click **Distribute (Dry-Run)** to verify per-platform QA and credential readiness without uploading, or **Distribute Selected** to publish and view per-platform result chips (`IG`, `YT Shorts`, `TikTok`).
+- **Health & Insights**: Check **YouTube Shorts** and **TikTok** readiness chips in **Analytics → System Health Doctor**, and view `IG` / `YT` / `TT` platform badges on **Recent Posts**.
 
 ### Step 6: Next Morning at `09:00` (Automatic Learning Loop)
 1. Maya pulls **24-hour and 7-day Instagram Insights** (`views`, `reach`, `saved`, `shares`, `avg_watch_time`) into `memory/analytics_log.json`.
@@ -229,9 +241,9 @@ While Devon runs FFmpeg, the Virtual Office automatically enters **Low-power ren
 | **Creators** | Add, pause, or resume reference creators to study via `yt-dlp` |
 | **Huddles** | View autonomous agent discussions & newly distilled studio notes, or start an instant team huddle |
 | **Series and floor** | Track `Active Series: Day N`, manually run the 4-agent production chain on any `inbox/` project, and monitor floor statuses |
-| **Review hub** | Play `9:16` Reels, toggle `1080×1080 grid`, swap Cover **Variant A / B**, edit IG captions (`Save Caption`), edit cuts & re-render (`Edit EDL & Re-render`), re-run QA, and **Approve & Publish** |
+| **Review hub** | Play `9:16` Reels, toggle `1080×1080 grid`, swap Cover **Variant A / B**, edit IG captions (`Save Caption`), customize **Brand Kit** presets/colors/SFX, edit cuts & re-render (`Edit EDL & Re-render`), re-run QA, **Approve & Publish**, or **Distribute Selected** (`Instagram`, `YouTube Shorts`, `TikTok`) |
 | **Calendar** | Plan posts across a 14-day grid (click or drag Reels & ideas onto date slots with custom post times & `Day #`) |
-| **Analytics** | Inspect `hook_library.json` weights, historical IG totals, learned playbook notes, **Run Daily Sync**, and **System Health Doctor** |
+| **Analytics** | Inspect `hook_library.json` weights, historical totals & recent post platform badges (`IG`/`YT`/`TT`), learned playbook notes, **Run Daily Sync**, and **System Health Doctor** (incl. IG, YouTube Shorts & TikTok) |
 
 ### Two-Way Telegram Commands
 

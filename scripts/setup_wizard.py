@@ -50,7 +50,14 @@ _INT_KEYS = {
     "instagram.publish_poll_interval_sec",
     "instagram.publish_poll_timeout_sec",
 }
-_BOOL_KEYS = {"llm.full_skills"}
+_BOOL_KEYS = {
+    "llm.full_skills",
+    "youtube.enabled",
+    "tiktok.enabled",
+    "tiktok.disable_duet",
+    "tiktok.disable_stitch",
+    "tiktok.disable_comment",
+}
 
 
 def is_secret_key(key_or_dotpath: str) -> bool:
@@ -136,6 +143,7 @@ def validate_setting(dot_key: str, raw_value: str) -> Any:
         "studio.audio_mode": {"asmr_bgm", "voiceover_bgm", "tts_bgm"},
         "editor.caption_style": {"karaoke", "classic"},
         "studio.publish_window.mode": {"scheduled", "immediate", "approval"},
+        "youtube.privacy_status": {"public", "unlisted", "private"},
     }
     if key in allowed_choices:
         low = val_str.lower()
@@ -143,6 +151,24 @@ def validate_setting(dot_key: str, raw_value: str) -> Any:
             choices = ", ".join(sorted(allowed_choices[key]))
             raise ValueError(f"{key} must be one of [{choices}], got {raw_value!r}")
         return low
+
+    if key == "tiktok.privacy_level":
+        allowed_tt = {
+            "PUBLIC_TO_EVERYONE",
+            "MUTUAL_FOLLOW_FRIENDS",
+            "SELF_ONLY",
+            "FOLLOWER_OF_CREATOR",
+        }
+        up = val_str.upper()
+        if up not in allowed_tt:
+            choices = ", ".join(sorted(allowed_tt))
+            raise ValueError(f"tiktok.privacy_level must be one of [{choices}], got {raw_value!r}")
+        return up
+
+    if key == "youtube.category_id":
+        if val_str and not val_str.isdigit():
+            raise ValueError(f"youtube.category_id must be a numeric category ID (e.g. 26), got {raw_value!r}")
+        return val_str
 
     return val_str
 
@@ -218,6 +244,8 @@ def print_doctor_report() -> int:
     tg = doc["telegram"]
     st = doc["storage"]
     ig = doc["instagram"]
+    yt = doc.get("youtube") or {}
+    tt = doc.get("tiktok") or {}
     assets = doc["assets"]
 
     rows = [
@@ -228,6 +256,8 @@ def print_doctor_report() -> int:
         ("Telegram Bot", "OK" if tg["configured"] else "WARN", "Configured" if tg["configured"] else "Set telegram.bot_token & telegram.chat_id"),
         ("Media Storage", "OK" if st["configured"] else "WARN", f"provider={st['provider']} ({'ready' if st['configured'] else 'credentials needed'})"),
         ("Instagram API", "OK" if ig["configured"] else "WARN", f"{ig['graph_api_version']} ({'ready' if ig['configured'] else 'dry-run mode until set'})"),
+        ("YouTube Shorts", "OK" if yt.get("configured") else "WARN", f"enabled={'yes' if yt.get('enabled') else 'no'} ({'ready' if yt.get('configured') else 'optional / unset'})"),
+        ("TikTok API v2", "OK" if tt.get("configured") else "WARN", f"enabled={'yes' if tt.get('enabled') else 'no'} ({'ready' if tt.get('configured') else 'optional / unset'})"),
         ("Skill Library", "OK" if doc["skills"]["equipped_count"] > 0 else "WARN", f"{doc['skills']['equipped_count']} skills bound across 5 agents"),
         ("Daily Sidecar", "OK" if doc["sidecar"]["installed"] else "WARN", "Installed" if doc["sidecar"]["installed"] else "Run scripts/install_sidecar.ps1"),
         (
@@ -309,6 +339,20 @@ def run_interactive_wizard(target: Path) -> int:
 
     print("\n[6/6] Virtual Office Server")
     _prompt_key(data, "office.api_port", "API Port", hint="default 8765")
+
+    print("\n[6B] Multi-Platform Distribution (YouTube Shorts & TikTok)")
+    _prompt_key(data, "youtube.enabled", "Enable YouTube Shorts", hint="true | false")
+    _prompt_key(data, "youtube.client_id", "YouTube OAuth Client ID")
+    _prompt_key(data, "youtube.client_secret", "YouTube OAuth Client Secret")
+    _prompt_key(data, "youtube.refresh_token", "YouTube OAuth Refresh Token")
+    _prompt_key(data, "youtube.privacy_status", "YouTube Privacy", hint="public | unlisted | private")
+    _prompt_key(data, "tiktok.enabled", "Enable TikTok API v2", hint="true | false")
+    _prompt_key(data, "tiktok.access_token", "TikTok Access Token")
+    _prompt_key(data, "tiktok.open_id", "TikTok Open ID")
+    _prompt_key(data, "tiktok.privacy_level", "TikTok Privacy", hint="PUBLIC_TO_EVERYONE | MUTUAL_FOLLOW_FRIENDS | SELF_ONLY | FOLLOWER_OF_CREATOR")
+    _prompt_key(data, "tiktok.disable_duet", "Disable TikTok Duet", hint="true | false")
+    _prompt_key(data, "tiktok.disable_stitch", "Disable TikTok Stitch", hint="true | false")
+    _prompt_key(data, "tiktok.disable_comment", "Disable TikTok Comments", hint="true | false")
 
     save_settings_yaml(data, target)
     print(f"\nSaved configuration atomically to {target}")

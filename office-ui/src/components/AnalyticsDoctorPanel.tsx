@@ -62,6 +62,30 @@ export default function AnalyticsDoctorPanel({
   const rules: Record<string, any> = analytics?.playbook?.rules || {}
   const totals: Record<string, any> = analytics?.analytics?.totals || {}
   const baseline = analytics?.analytics?.baseline || {}
+  const recentPosts: any[] = [...(analytics?.analytics?.posts || [])].reverse().slice(0, 8)
+
+  const formatPlatformBadge = (platform?: string) => {
+    const p = String(platform || '').trim().toLowerCase()
+    if (p === 'instagram' || p === 'ig') return 'IG'
+    if (p === 'youtube' || p === 'youtube_shorts' || p === 'yt') return 'YT'
+    if (p === 'tiktok' || p === 'tt') return 'TT'
+    return p.toUpperCase()
+  }
+
+  const platformDoctorChip = (entry?: { configured?: boolean; enabled?: boolean }) => {
+    const configured = Boolean(entry?.configured)
+    const enabled = Boolean(entry?.enabled)
+    if (configured && enabled) {
+      return { detail: 'configured · enabled', label: 'OK', color: 'success' as const }
+    }
+    if (configured) {
+      return { detail: 'configured · disabled', label: 'Disabled', color: 'default' as const }
+    }
+    if (enabled) {
+      return { detail: 'enabled · needs keys', label: 'Setup', color: 'warning' as const }
+    }
+    return { detail: 'not configured', label: 'Setup', color: 'warning' as const }
+  }
 
   const weightColor = (status: string) => {
     if (status === 'proven') return '#58b882'
@@ -262,6 +286,68 @@ export default function AnalyticsDoctorPanel({
           ))}
         </div>
 
+        {/* Recent Published Posts */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 12.5 }}>Recent Posts</strong>
+            <span style={{ fontSize: 11, color: 'var(--studio-ink-muted)' }}>
+              {recentPosts.length} recent
+            </span>
+          </div>
+          {recentPosts.length === 0 ? (
+            <div style={{ fontSize: 12, color: 'var(--studio-ink-muted)' }}>
+              No published posts logged yet.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {recentPosts.map((post, idx) => {
+                const badge = post?.platform ? formatPlatformBadge(post.platform) : null
+                const title = post?.dish_title || post?.project || post?.post_id || `Post #${idx + 1}`
+                return (
+                  <div
+                    key={String(post?.post_id || post?.project || idx)}
+                    style={{
+                      background: 'var(--studio-surface-raised)',
+                      borderRadius: 9,
+                      padding: '8px 10px',
+                      border: '1px solid var(--studio-border)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      {badge && (
+                        <Chip
+                          size="small"
+                          label={badge}
+                          color={badge === 'IG' ? 'primary' : badge === 'YT' ? 'error' : 'info'}
+                          variant="outlined"
+                        />
+                      )}
+                      <strong
+                        style={{
+                          fontSize: 12.5,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {title}
+                      </strong>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)', whiteSpace: 'nowrap' }}>
+                      {post?.views ?? 0} views · {post?.saved ?? 0} saves · {post?.shares ?? 0} shares
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
         {doctor && (
           <>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -278,42 +364,49 @@ export default function AnalyticsDoctorPanel({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-              {[
-                ['Python Runtime', doctor.python_version, true],
-                ['FFmpeg Binary', doctor.ffmpeg?.source || 'missing', Boolean(doctor.ffmpeg?.ok)],
-                ['faster-whisper', doctor.faster_whisper?.ok ? 'installed' : 'not installed', Boolean(doctor.faster_whisper?.ok)],
-                ['LLM Brain', `${doctor.llm?.provider} (Gemini: ${doctor.llm?.gemini_key_set ? 'set' : 'unset'})`, Boolean(doctor.llm?.ready)],
-                ['Telegram Bot', doctor.telegram?.configured ? 'configured' : 'not configured', Boolean(doctor.telegram?.configured)],
-                ['Temp Storage', `${doctor.storage?.provider} (${doctor.storage?.configured ? 'ready' : 'unset'})`, Boolean(doctor.storage?.configured)],
-                ['Meta IG Graph', doctor.instagram?.configured ? `ready (${doctor.instagram.graph_api_version})` : 'not configured', Boolean(doctor.instagram?.configured)],
-                ['Daily Sync Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', Boolean(doctor.sidecar?.installed)],
-                ['Equipped Skills', `${doctor.skills?.equipped_count ?? 0} bound SKILL.md`, (doctor.skills?.equipped_count ?? 0) > 0],
-                ['Studio Assets', `${doctor.assets?.creators_count ?? 0} creators · ${doctor.assets?.ideas_count ?? 0} ideas · ${doctor.assets?.bgm_tracks ?? 0} BGM`, true],
-              ].map(([title, detail, ok]) => (
-                <div
-                  key={String(title)}
-                  style={{
-                    background: 'var(--studio-surface-raised)',
-                    borderRadius: 10,
-                    padding: '9px 11px',
-                    border: '1px solid var(--studio-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700 }}>{title}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)', overflowWrap: 'anywhere' }}>{detail}</div>
+              {(() => {
+                const yt = platformDoctorChip(doctor.youtube)
+                const tt = platformDoctorChip(doctor.tiktok)
+                const rows: Array<[string, string, string, 'success' | 'warning' | 'default']> = [
+                  ['Python Runtime', String(doctor.python_version || '—'), 'OK', 'success'],
+                  ['FFmpeg Binary', doctor.ffmpeg?.source || 'missing', doctor.ffmpeg?.ok ? 'OK' : 'Setup', doctor.ffmpeg?.ok ? 'success' : 'warning'],
+                  ['faster-whisper', doctor.faster_whisper?.ok ? 'installed' : 'not installed', doctor.faster_whisper?.ok ? 'OK' : 'Setup', doctor.faster_whisper?.ok ? 'success' : 'warning'],
+                  ['LLM Brain', `${doctor.llm?.provider} (Gemini: ${doctor.llm?.gemini_key_set ? 'set' : 'unset'})`, doctor.llm?.ready ? 'OK' : 'Setup', doctor.llm?.ready ? 'success' : 'warning'],
+                  ['Telegram Bot', doctor.telegram?.configured ? 'configured' : 'not configured', doctor.telegram?.configured ? 'OK' : 'Setup', doctor.telegram?.configured ? 'success' : 'warning'],
+                  ['Temp Storage', `${doctor.storage?.provider} (${doctor.storage?.configured ? 'ready' : 'unset'})`, doctor.storage?.configured ? 'OK' : 'Setup', doctor.storage?.configured ? 'success' : 'warning'],
+                  ['Meta IG Graph', doctor.instagram?.configured ? `ready (${doctor.instagram.graph_api_version})` : 'not configured', doctor.instagram?.configured ? 'OK' : 'Setup', doctor.instagram?.configured ? 'success' : 'warning'],
+                  ['YouTube Shorts', yt.detail, yt.label, yt.color],
+                  ['TikTok', tt.detail, tt.label, tt.color],
+                  ['Daily Sync Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', doctor.sidecar?.installed ? 'OK' : 'Setup', doctor.sidecar?.installed ? 'success' : 'warning'],
+                  ['Equipped Skills', `${doctor.skills?.equipped_count ?? 0} bound SKILL.md`, (doctor.skills?.equipped_count ?? 0) > 0 ? 'OK' : 'Setup', (doctor.skills?.equipped_count ?? 0) > 0 ? 'success' : 'warning'],
+                  ['Studio Assets', `${doctor.assets?.creators_count ?? 0} creators · ${doctor.assets?.ideas_count ?? 0} ideas · ${doctor.assets?.bgm_tracks ?? 0} BGM`, 'OK', 'success'],
+                ]
+                return rows.map(([title, detail, chipLabel, chipColor]) => (
+                  <div
+                    key={title}
+                    style={{
+                      background: 'var(--studio-surface-raised)',
+                      borderRadius: 10,
+                      padding: '9px 11px',
+                      border: '1px solid var(--studio-border)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700 }}>{title}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)', overflowWrap: 'anywhere' }}>{detail}</div>
+                    </div>
+                    <Chip
+                      size="small"
+                      label={chipLabel}
+                      color={chipColor}
+                    />
                   </div>
-                  <Chip
-                    size="small"
-                    label={ok ? 'OK' : 'Setup'}
-                    color={ok ? 'success' : 'warning'}
-                  />
-                </div>
-              ))}
+                ))
+              })()}
             </div>
           </>
         )}

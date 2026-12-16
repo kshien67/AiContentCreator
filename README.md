@@ -36,12 +36,15 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 ├── config/
 │   ├── settings.yaml.example     # Template for API keys, Telegram, IG Graph & R2 settings
 │   ├── agent_skill_bindings.json # Per-agent marketing & design SKILL.md bindings
+│   ├── brand_kit.json            # Phase 7D Brand Kit presets, caption/pill colors, watermark, SFX & beat-sync
 │   ├── creators_watchlist.json   # Dynamic creator watchlist (Office UI, Telegram, or manual edit)
 │   ├── content_calendar.json     # Phase 7B 14-day content calendar slots
 │   ├── my_ideas.json             # Queued cooking ideas (auto-categorized: quick_meal | budget | series_story)
 │   └── series_state.json         # Persistent multi-episode challenge tracker
 ├── core/
+│   ├── brand_kit.py              # Phase 7D Brand Kit preset manager, font/color/watermark/SFX/beat-sync settings
 │   ├── content_calendar.py       # Phase 7B calendar slot planner & staged_publish sync
+│   ├── distribution.py           # Phase 7C Multi-platform distributor (Instagram, YouTube Shorts, TikTok)
 │   ├── intake.py                 # Unified deduplicating intake for creators & ideas
 │   ├── jsonstore.py              # Cross-process FileLock + atomic temp-file JSON writer
 │   ├── llm_client.py             # Unified LLM router (Gemini / Ollama / LM Studio / offline) + full SKILL.md injection
@@ -57,6 +60,7 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── agent_skills.json         # Persistent agent levels, XP, learned skills & huddle transcripts
 │   └── analytics_log.json        # Historical 24h & 7d Reel performance records
 ├── office-ui/                    # Phaser 3 + React + MUI SkyOffice Virtual Studio (with AtmosphereFX)
+│   └── src/components/BrandKitPanel.tsx  # Phase 7D Brand Kit & audio polish editor in Review Hub
 ├── scripts/
 │   ├── create_sample_project.py  # Generates synthetic 3-clip project in inbox/sample_honey_garlic_chicken/
 │   ├── generate_skyoffice_map.py # Generates the custom 58x34 5-department + East Wing Tiled map.json
@@ -311,3 +315,5 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 - [x] **Phase 6C** — Turnkey Operations Suite (`scripts/setup_wizard.py` guided configurator + `--check` System Doctor CLI, and `scripts/start_studio.ps1` unified supervisor launching Virtual Office + Inbox Watcher + Telegram Bot)
 - [x] **Phase 7A** — In-Browser EDL & Caption Editor (`PUT /api/outputs/{project}/caption`, `GET/PUT /api/outputs/{project}/edl`, `POST /api/outputs/{project}/rerender`, plus instant caption editing, cut reordering/trims & re-render controls in `ReelReviewPanel.tsx`)
 - [x] **Phase 7B** — Visual Content Calendar & Series Planner (`core/content_calendar.py`, `config/content_calendar.json`, `/api/calendar*`, and 14-day interactive scheduling & backlog drag/click board in `ContentCalendarPanel.tsx` synced with `staged_publish.json`)
+- [x] **Phase 7C** — Multi-Platform Distribution (`core/distribution.py`, `POST /api/outputs/{project}/distribute`, Review Hub multi-platform publish targets for Instagram, YouTube Shorts & TikTok, plus Doctor readiness chips & `IG`/`YT`/`TT` Analytics badges)
+- [x] **Phase 7D** — Brand Kit & Audio Polish (`core/brand_kit.py`, `config/brand_kit.json`, `GET/PUT /api/brand-kit`, presets, custom caption/pill colors, corner watermark, transition SFX, BGM beat-snapping & `BrandKitPanel.tsx` live preview editor)

@@ -20,9 +20,11 @@ OUTPUT_DIR = ROOT / "output"
 ASSETS_DIR = ROOT / "assets"
 FONTS_DIR = ASSETS_DIR / "fonts"
 BGM_DIR = ASSETS_DIR / "bgm"
+SFX_DIR = ASSETS_DIR / "sfx"
 LOGS_DIR = ROOT / "logs"
 
 SETTINGS_FILE = CONFIG_DIR / "settings.yaml"
+BRAND_KIT_FILE = CONFIG_DIR / "brand_kit.json"
 CREATORS_FILE = CONFIG_DIR / "creators_watchlist.json"
 IDEAS_FILE = CONFIG_DIR / "my_ideas.json"
 SERIES_FILE = CONFIG_DIR / "series_state.json"
@@ -44,7 +46,7 @@ ORCHESTRATOR_STATE_FILE = STATE_DIR / "orchestrator_state.json"
 
 ALL_DIRS = [
     CONFIG_DIR, MEMORY_DIR, STATE_DIR, INBOX_DIR, WORKSPACE_DIR, OUTPUT_DIR,
-    FONTS_DIR, BGM_DIR, LOGS_DIR,
+    FONTS_DIR, BGM_DIR, SFX_DIR, LOGS_DIR,
 ]
 
 

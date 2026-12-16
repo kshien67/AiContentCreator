@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 import orchestrator
 from agents import editor, publisher, researcher, state_manager, studio_discussions, thumbnailer
-from core import content_calendar, intake, paths, settings, studio_review
+from core import content_calendar, distribution, intake, paths, settings, studio_review
 from core.jsonstore import read_json
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
@@ -81,6 +81,12 @@ class PipelineRunIn(BaseModel):
 class ApprovePublishIn(BaseModel):
     dry_run: bool = False
     immediate: bool = True
+
+
+class DistributeIn(BaseModel):
+    platforms: list[Literal["instagram", "youtube_shorts", "tiktok"]] = Field(..., min_length=1)
+    dry_run: bool = True
+    immediate: bool = False
 
 
 class CoverVariantIn(BaseModel):
@@ -458,6 +464,50 @@ async def approve_output_publish(project: str, body: Optional[ApprovePublishIn] 
     }
 
 
+@app.post("/api/outputs/{project}/distribute")
+async def distribute_output_project(project: str, body: Optional[DistributeIn] = None) -> dict:
+    req = body or DistributeIn(platforms=["instagram"])
+    try:
+        safe_project = paths.sanitize_project_name(project)
+        ws_dir = paths.WORKSPACE_DIR / safe_project
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not (ws_dir / "edl.json").is_file():
+        raise HTTPException(status_code=404, detail=f"Missing workspace/{safe_project}/edl.json")
+
+    if _pipeline_lock.locked():
+        raise HTTPException(status_code=409, detail="A pipeline or publish task is already running.")
+
+    def _run_distribute() -> dict:
+        with paths.project_lock(safe_project):
+            return distribution.distribute_project(
+                safe_project,
+                platforms=list(req.platforms),
+                dry_run=req.dry_run,
+                immediate=req.immediate,
+            )
+
+    async with _pipeline_lock:
+        try:
+            result = await asyncio.to_thread(_run_distribute)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=settings.redact_secret(str(exc))) from exc
+
+    return {
+        "ok": bool(result.get("ok")),
+        "project": safe_project,
+        "dry_run": bool(result.get("dry_run", req.dry_run)),
+        "results": result.get("results", {}),
+        "receipt_path": result.get("receipt_path"),
+        "state": state_manager.get_state(),
+    }
+
+
 @app.post("/api/outputs/{project}/cover-variant")
 def choose_output_cover_variant(project: str, body: CoverVariantIn) -> dict:
     try:
@@ -618,6 +668,24 @@ async def trigger_daily_sync(body: Optional[DailySyncIn] = None) -> dict:
 @app.get("/api/system/doctor")
 def get_system_doctor() -> dict:
     return studio_review.run_system_doctor()
+
+
+# ------------------------------------------------------------------ Phase 7C/7D: Brand Kit API
+@app.get("/api/brand-kit")
+def get_brand_kit() -> dict:
+    from core import brand_kit
+
+    return brand_kit.get_brand_kit()
+
+
+@app.put("/api/brand-kit")
+def update_brand_kit(body: dict[str, Any]) -> dict:
+    from core import brand_kit
+
+    try:
+        return brand_kit.save_brand_kit(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ------------------------------------------------------------------ WebSocket live state

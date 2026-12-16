@@ -1,0 +1,25 @@
+{
+  "preset": "warm_copper",
+  "font_name": "Arial",
+  "caption_highlight_hex": "#F5BA68",
+  "caption_base_hex": "#F7F1E5",
+  "pill_bg_hex": "#E59B3E",
+  "pill_fg_hex": "#151210",
+  "watermark": {
+    "enabled": false,
+    "text": "@simmerandcut",
+    "position": "top_right",
+    "opacity": 0.45,
+    "logo_path": ""
+  },
+  "transition_sfx": {
+    "enabled": false,
+    "style": "whoosh_sizzle",
+    "volume_db": -16.0
+  },
+  "beat_sync": {
+    "enabled": false,
+    "max_snap_sec": 0.25,
+    "min_cut_sec": 0.8
+  }
+}

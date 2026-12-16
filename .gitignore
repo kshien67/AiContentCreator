@@ -20,6 +20,8 @@ state/office_state.json
 state/orchestrator_state.json
 assets/bgm/*
 !assets/bgm/README.md
+assets/sfx/*
+!assets/sfx/README.md
 
 # office-ui
 office-ui/node_modules/

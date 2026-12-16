@@ -92,6 +92,7 @@ def list_output_projects() -> list[dict[str, Any]]:
         ws_dir = paths.WORKSPACE_DIR / proj
         edl = _safe_read_json(ws_dir / "edl.json")
         receipt = _safe_read_json(entry / "publish_receipt.json")
+        distribution = _safe_read_json(entry / "distribution_receipt.json")
         staged = _safe_read_json(entry / "staged_publish.json")
 
         reel_path = entry / "final_reel.mp4"
@@ -135,6 +136,7 @@ def list_output_projects() -> list[dict[str, Any]]:
             entry / "cover_ab.json",
             caption_path,
             entry / "publish_receipt.json",
+            entry / "distribution_receipt.json",
             entry / "staged_publish.json",
             qa_log_path,
         ):
@@ -171,6 +173,7 @@ def list_output_projects() -> list[dict[str, Any]]:
                 "qa_probe": qa_probe,
                 "qa_error": qa_error,
                 "receipt": receipt or None,
+                "distribution": distribution or None,
                 "staged": staged or None,
                 "cover_ab": cover_ab or None,
                 "reel_url": f"/api/outputs/{proj}/media/final_reel.mp4" if has_reel else None,
@@ -499,6 +502,14 @@ def run_system_doctor() -> dict[str, Any]:
     )
     graph_ver = str(settings.get("instagram.graph_api_version", "v23.0") or "v23.0")
 
+    yt_enabled = bool(settings.get("youtube.enabled", False))
+    yt_ok = all(
+        bool(str(settings.get(f"youtube.{k}", "") or "").strip())
+        for k in ("client_id", "client_secret", "refresh_token")
+    )
+    tt_enabled = bool(settings.get("tiktok.enabled", False))
+    tt_ok = bool(str(settings.get("tiktok.access_token", "") or "").strip())
+
     sidecar_installed = (
         Path.home() / ".gemini" / "config" / "sidecars" / "simmer_daily_studio_learning_sync" / "sidecar.json"
     ).is_file()
@@ -542,6 +553,8 @@ def run_system_doctor() -> dict[str, Any]:
             "configured": storage_ok,
         },
         "instagram": {"configured": ig_ok, "graph_api_version": graph_ver},
+        "youtube": {"configured": yt_ok, "enabled": yt_enabled},
+        "tiktok": {"configured": tt_ok, "enabled": tt_enabled},
         "sidecar": {"installed": sidecar_installed},
         "skills": {"equipped_count": equipped_count},
         "assets": {

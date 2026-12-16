@@ -82,10 +82,14 @@ def _run_async(coro: Any) -> Any:
 def _redact_secret(text: str) -> str:
     """Strip configured tokens/keys and query access_token params from log/error strings."""
     cleaned = str(text or "")
-    cleaned = re.sub(r"(access_token=)[^&\s\"']+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(access_token=|refresh_token=|client_secret=)[^&\s\"']+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
     for key_path in (
+        "gemini.api_key",
         "instagram.access_token",
+        "youtube.client_secret",
+        "youtube.refresh_token",
+        "tiktok.access_token",
         "storage.r2.secret_access_key",
         "storage.r2.access_key_id",
         "storage.supabase.service_key",
@@ -1181,6 +1185,7 @@ def sync_insights(*, dry_run: bool = False, return_to_idle: bool = True) -> dict
     now_dt = datetime.now(_studio_tz())
     synced_count = 0
     errors: list[str] = []
+    multi_res: Optional[dict[str, Any]] = None
 
     try:
         state_manager.set_agent_status(
@@ -1189,6 +1194,13 @@ def sync_insights(*, dry_run: bool = False, return_to_idle: bool = True) -> dict
             "Syncing 24h & 7d Instagram Reels insights",
             25,
         )
+        if bool(settings.get("youtube.enabled", False)) or bool(settings.get("tiktok.enabled", False)):
+            from core import distribution
+
+            multi_res = distribution.sync_multiplatform_insights(dry_run=dry_run)
+            synced_count += int(multi_res.get("synced_count") or 0)
+            errors.extend(multi_res.get("errors") or [])
+
         with locked_json(
             paths.ANALYTICS_FILE,
             {
@@ -1287,7 +1299,7 @@ def sync_insights(*, dry_run: bool = False, return_to_idle: bool = True) -> dict
                 output_files=["memory/analytics_log.json"],
             )
 
-        return {
+        out_payload = {
             "ok": True,
             "dry_run": dry_run,
             "posts_synced": synced_count,
@@ -1298,10 +1310,16 @@ def sync_insights(*, dry_run: bool = False, return_to_idle: bool = True) -> dict
             "errors": errors,
             "summary": summary,
         }
+        if multi_res is not None:
+            out_payload["multiplatform"] = multi_res
+        return out_payload
     except Exception as exc:
         safe_err = _redact_secret(str(exc))
         state_manager.set_agent_status("maya", AgentStatus.ERROR, f"Insights sync failed: {safe_err[:120]}", error=safe_err)
         raise
+
+
+sync_all_insights = sync_insights
 
 
 def push_daily_learning_report(
@@ -1362,7 +1380,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("project", nargs="?", help="Project slug inside inbox/ workspace/ output/")
     parser.add_argument("--dry-run", action="store_true", help="Run QA + local outputs without uploading or posting")
     parser.add_argument("--immediate", action="store_true", help="Bypass scheduled publish window wait")
-    parser.add_argument("--sync-insights", action="store_true", help="Sync 24h & 7d IG Reels metrics instead of publishing")
+    parser.add_argument(
+        "--platforms",
+        default=None,
+        help="Comma-separated target platforms (instagram,youtube_shorts,tiktok)",
+    )
+    parser.add_argument("--sync-insights", action="store_true", help="Sync 24h & 7d Reels/Shorts/TikTok metrics instead of publishing")
     args = parser.parse_args(argv)
 
     if args.sync_insights:
@@ -1373,7 +1396,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not args.project:
         parser.error("Provide <project> or --sync-insights")
 
-    res = publish_project(args.project, dry_run=args.dry_run, immediate=args.immediate)
+    if args.platforms:
+        from core import distribution
+
+        plats = [p.strip() for p in str(args.platforms).split(",") if p.strip()]
+        res = distribution.distribute_project(
+            args.project,
+            platforms=plats,
+            dry_run=args.dry_run,
+            immediate=args.immediate,
+        )
+    else:
+        res = publish_project(args.project, dry_run=args.dry_run, immediate=args.immediate)
     print(json.dumps(res, indent=2, default=str))
     return 0 if res.get("ok") else 1
 
