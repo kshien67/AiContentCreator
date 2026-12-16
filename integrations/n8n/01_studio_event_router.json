@@ -1,0 +1,145 @@
+{
+  "name": "Simmer & Cut - 01 Studio Event Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "simmer-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-webhook-events",
+      "name": "Studio Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "simmer-events-webhook"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event || $json.event }}",
+                    "rightValue": "reel_rendered",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "reel_rendered"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event || $json.event }}",
+                    "rightValue": "qa_failed",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "qa_failed"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event || $json.event }}",
+                    "rightValue": "reel_published",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "reel_published"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event || $json.event }}",
+                    "rightValue": "test_ping",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "test_ping"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch-event",
+      "name": "Route By X-Simmer-Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nreturn [{ json: { route: 'reel_rendered', project: body.payload?.project, duration_sec: body.payload?.duration_sec, message: `Rendered ${body.payload?.project} (${body.payload?.duration_sec}s)` } }];"
+      },
+      "id": "node-format-rendered",
+      "name": "Format Render Notice (Connect Notion/Slack)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nreturn [{ json: { route: 'qa_failed', project: body.payload?.project, failures: body.payload?.failures || [], message: `QA Gate Failed for ${body.payload?.project}` } }];"
+      },
+      "id": "node-format-qa-fail",
+      "name": "Format QA Alert (Connect Discord/Email)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nreturn [{ json: { route: 'reel_published', project: body.payload?.project, platform: body.payload?.platform, url: body.payload?.url, message: `Published ${body.payload?.project} to ${body.payload?.platform}` } }];"
+      },
+      "id": "node-format-published",
+      "name": "Format Publish Log (Connect Sheets/Notion)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nreturn [{ json: { route: 'test_ping', ok: true, timestamp: body.timestamp, templates_count: body.payload?.templates_count } }];"
+      },
+      "id": "node-format-ping",
+      "name": "Handle Studio Test Ping",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 540]
+    }
+  ],
+  "connections": {
+    "Studio Event Webhook": {
+      "main": [[{ "node": "Route By X-Simmer-Event", "type": "main", "index": 0 }]]
+    },
+    "Route By X-Simmer-Event": {
+      "main": [
+        [{ "node": "Format Render Notice (Connect Notion/Slack)", "type": "main", "index": 0 }],
+        [{ "node": "Format QA Alert (Connect Discord/Email)", "type": "main", "index": 0 }],
+        [{ "node": "Format Publish Log (Connect Sheets/Notion)", "type": "main", "index": 0 }],
+        [{ "node": "Handle Studio Test Ping", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

@@ -221,7 +221,8 @@ Under the video/cover preview in **Review hub**, use **Multi-Platform Publish Ta
 
 | Command | What It Does | Useful Flags |
 |---|---|---|
-| `.\scripts\start_studio.ps1` | Starts Virtual Office + Inbox Watcher + Telegram Bot with auto-restart & `logs/` | `-Rebuild`, `-DryRun`, `-NoWhisper`, `-NoWatcher`, `-NoTelegram`, `-OpenBrowser` |
+| `.\scripts\start_studio.ps1` | Starts Virtual Office + Inbox Watcher + Telegram Bot with auto-restart & `logs/` | `-Rebuild`, `-DryRun`, `-NoWhisper`, `-NoWatcher`, `-NoTelegram`, `-WithN8n`, `-OpenBrowser` |
+| `.\scripts\start_n8n.ps1` | Starts local n8n Workflow Engine via `npx`/Node.js at `http://127.0.0.1:5678` (`.n8n-data/`) | `-Port 5678`, `-DataDir <path>` |
 | `.\scripts\start_office.ps1` | Launches Virtual Office web app only (`http://127.0.0.1:8765/`) | `-Dev` (Vite HMR `:5173`), `-Rebuild` |
 | `.venv\Scripts\python.exe scripts\setup_wizard.py` | Guided `config/settings.yaml` setup & readiness checker | `--check`, `--non-interactive --set section.key=val` |
 | `.venv\Scripts\python.exe orchestrator.py --project <name>` | Runs Marcus → Devon → Chloe → Maya end-to-end on one project | `--dry-run`, `--no-whisper`, `--immediate` |
@@ -243,7 +244,7 @@ Under the video/cover preview in **Review hub**, use **Multi-Platform Publish Ta
 | **Series and floor** | Track `Active Series: Day N`, manually run the 4-agent production chain on any `inbox/` project, and monitor floor statuses |
 | **Review hub** | Play `9:16` Reels, toggle `1080×1080 grid`, swap Cover **Variant A / B**, edit IG captions (`Save Caption`), customize **Brand Kit** presets/colors/SFX, edit cuts & re-render (`Edit EDL & Re-render`), re-run QA, **Approve & Publish**, or **Distribute Selected** (`Instagram`, `YouTube Shorts`, `TikTok`) |
 | **Calendar** | Plan posts across a 14-day grid (click or drag Reels & ideas onto date slots with custom post times & `Day #`) |
-| **Analytics** | Inspect `hook_library.json` weights, historical totals & recent post platform badges (`IG`/`YT`/`TT`), learned playbook notes, **Run Daily Sync**, and **System Health Doctor** (incl. IG, YouTube Shorts & TikTok) |
+| **Analytics** | Inspect `hook_library.json` weights, historical totals & recent post platform badges (`IG`/`YT`/`TT`), learned playbook notes, **Run Daily Sync**, **System Health Doctor** (incl. IG, YouTube Shorts, TikTok & **n8n Bridge**), and **Test n8n Webhook** |
 
 ### Two-Way Telegram Commands
 
@@ -269,3 +270,4 @@ Under the video/cover preview in **Review hub**, use **Multi-Platform Publish Ta
 | Publish fails at media upload | Missing Cloudflare R2 public URL / bucket access or Supabase service key | Check **System Health Doctor** in **Analytics** tab (or `--check`), verify `storage.r2.public_base_url` is publicly readable, and test upload credentials |
 | No Gemini API key yet (`gemini_key=unset`) | Gemini key empty in `config/settings.yaml` | Studio still runs offline with deterministic templates! To enable AI locally for free, install **Ollama** (`ollama pull gemma3:4b`) and keep `llm.provider: "auto"` |
 | Instagram scraping blocked by `yt-dlp` login wall | Instagram requires browser session cookies for some creator pages | Set `research.ytdlp_cookies_from_browser: "chrome"` (or export `cookies.txt` and set `research.ytdlp_cookies_file`) in `config/settings.yaml` |
+| n8n inbound call gets `401` or outbound webhook is skipped | `n8n.enabled` is `false` or `X-Simmer-Token` doesn't match `n8n.inbound_token` | Run `.venv\Scripts\python.exe scripts\setup_wizard.py` section `[6C]`, start local n8n (`.\scripts\start_n8n.ps1`), import `integrations/n8n/*.json`, and click **Test n8n Webhook** in **Analytics** |

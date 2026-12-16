@@ -49,11 +49,14 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── jsonstore.py              # Cross-process FileLock + atomic temp-file JSON writer
 │   ├── llm_client.py             # Unified LLM router (Gemini / Ollama / LM Studio / offline) + full SKILL.md injection
 │   ├── media.py                  # FFmpeg resolution (PATH + imageio-ffmpeg) & OpenCV/audio probing
+│   ├── n8n_bridge.py             # Phase 8 signed outbound/inbound n8n workflow bridge & health probe
 │   ├── paths.py                  # Canonical studio paths (override via SIMMER_ROOT)
 │   ├── schemas.py                # Pydantic v2 contracts for shared JSON documents
 │   ├── settings.py               # YAML loader + SIMMER__<SECTION>__<KEY> env overrides
 │   ├── skill_loader.py           # Loads bound SKILL.md playbooks + .agents/product-marketing.md into prompts
 │   └── studio_review.py          # Phase 6A Review Hub media resolver, Hook/Playbook analytics & System Doctor
+├── integrations/
+│   └── n8n/                      # 4 importable n8n workflow JSONs (event router, daily sync, scheduler, ingest) + README.md
 ├── memory/
 │   ├── hook_library.json         # Weighted hook & pacing templates
 │   ├── creative_playbook.json    # Self-updating editorial rules learned from IG metrics & huddles
@@ -65,8 +68,9 @@ Local-first, autonomous AI cooking Instagram Reels agency built with **Python 3.
 │   ├── create_sample_project.py  # Generates synthetic 3-clip project in inbox/sample_honey_garlic_chicken/
 │   ├── generate_skyoffice_map.py # Generates the custom 58x34 5-department + East Wing Tiled map.json
 │   ├── setup_wizard.py           # Phase 6C guided config/settings.yaml setup wizard & --check System Doctor
+│   ├── start_n8n.ps1             # Phase 8 local Node.js/npx n8n launcher (stores data in .n8n-data/, zero Docker)
 │   ├── start_office.ps1          # One-command launcher for FastAPI + Virtual Office
-│   ├── start_studio.ps1          # Phase 6C turnkey launcher (Virtual Office + Inbox Watcher + Telegram Bot)
+│   ├── start_studio.ps1          # Phase 6C turnkey launcher (Virtual Office + Inbox Watcher + Telegram Bot [+ -WithN8n])
 │   └── install_sidecar.ps1       # Installs .antigravity/sidecar.json into global Antigravity config
 ├── api_server.py                 # FastAPI WebSocket (/ws/state), Intake, Pipeline Trigger & Huddle/Skills REST API
 ├── orchestrator.py               # Master Orchestrator (inbox watcher, full pipeline runner & --daily-sync)
@@ -99,7 +103,13 @@ All-in-one supervised launcher (**Virtual Office API + Inbox Watcher + Two-Way T
 
 ```powershell
 .\scripts\start_studio.ps1
-# Useful flags: -Rebuild -DryRun -NoWhisper -NoTelegram -NoWatcher -OpenBrowser
+# Useful flags: -Rebuild -DryRun -NoWhisper -NoTelegram -NoWatcher -WithN8n -OpenBrowser
+```
+
+Optional local **n8n Workflow Bridge** (Node.js/npx only, zero Docker; stores SQLite state in git-ignored `.n8n-data/`):
+
+```powershell
+.\scripts\start_n8n.ps1
 ```
 
 Virtual Office only (`http://127.0.0.1:8765`), or hot-reload dev mode (FastAPI `:8765` + Vite `:5173`):
@@ -317,3 +327,4 @@ This studio workflow uses the following global Antigravity skills and plugins fo
 - [x] **Phase 7B** — Visual Content Calendar & Series Planner (`core/content_calendar.py`, `config/content_calendar.json`, `/api/calendar*`, and 14-day interactive scheduling & backlog drag/click board in `ContentCalendarPanel.tsx` synced with `staged_publish.json`)
 - [x] **Phase 7C** — Multi-Platform Distribution (`core/distribution.py`, `POST /api/outputs/{project}/distribute`, Review Hub multi-platform publish targets for Instagram, YouTube Shorts & TikTok, plus Doctor readiness chips & `IG`/`YT`/`TT` Analytics badges)
 - [x] **Phase 7D** — Brand Kit & Audio Polish (`core/brand_kit.py`, `config/brand_kit.json`, `GET/PUT /api/brand-kit`, presets, custom caption/pill colors, corner watermark, transition SFX, BGM beat-snapping & `BrandKitPanel.tsx` live preview editor)
+- [x] **Phase 8** — Hybrid n8n Workflow Bridge (`core/n8n_bridge.py`, signed `X-Simmer-Signature` outbound hooks for `reel_rendered`/`qa_failed`/`reel_published`/`daily_sync_complete`, token-authenticated `/api/n8n/inbound`, 4 importable templates in `integrations/n8n/*.json`, `scripts/start_n8n.ps1`, `-WithN8n` supervisor support, `setup_wizard.py` `[6C]`, & **Analytics** tab **n8n Bridge** chip + **Test n8n Webhook** button)

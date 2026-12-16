@@ -67,6 +67,14 @@ DEFAULTS: dict[str, Any] = {
     "editor": {"whisper_model": "small", "whisper_device": "auto", "bgm_duck_db": -20,
                "crf": 20, "preset": "medium", "caption_style": "karaoke", "tts_voice": ""},
     "office": {"api_host": "127.0.0.1", "api_port": 8765},
+    "n8n": {
+        "enabled": False,
+        "base_url": "http://127.0.0.1:5678",
+        "webhook_url": "",
+        "webhook_secret": "",
+        "inbound_token": "",
+        "timeout_sec": 5,
+    },
 }
 
 ENV_PREFIX = "SIMMER__"
@@ -178,6 +186,8 @@ def redact_secret(text: str) -> str:
         "storage.r2.access_key_id",
         "storage.supabase.service_key",
         "telegram.bot_token",
+        "n8n.webhook_secret",
+        "n8n.inbound_token",
     ):
         secret = str(get(key_path, "") or "").strip()
         if len(secret) >= 6:

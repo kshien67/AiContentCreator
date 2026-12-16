@@ -1086,6 +1086,26 @@ def distribute_project(
             project=safe_proj,
             output_files=[rel_receipt],
         )
+        if not dry_run:
+            published_extra = [
+                p for p in ("youtube_shorts", "tiktok") if (results.get(p) or {}).get("mode") == "published"
+            ]
+            if published_extra:
+                from core import n8n_bridge
+
+                n8n_bridge.emit_event(
+                    "reel_published",
+                    {
+                        "project": safe_proj,
+                        "platform": ",".join(published_extra),
+                        "platforms": selected,
+                        "urls": {
+                            p: (results[p].get("url") or results[p].get("permalink") or "")
+                            for p in published_extra
+                        },
+                        "receipt_path": rel_receipt,
+                    },
+                )
     else:
         failed_plats = [k for k, v in results.items() if not (v or {}).get("ok")]
         state_manager.set_agent_status(

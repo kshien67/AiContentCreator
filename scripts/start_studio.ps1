@@ -8,6 +8,7 @@ param(
     [switch]$NoWhisper,
     [switch]$NoWatcher,
     [switch]$NoTelegram,
+    [switch]$WithN8n,
     [switch]$OpenBrowser,
     [int]$MaxRestarts = 5
 )
@@ -39,14 +40,15 @@ if ($Rebuild -or -not (Test-Path $DistIndex)) {
     }
 }
 
-# Read port & Telegram readiness cleanly via studio settings loader
-$probeJson = & $Python -c "import json; from core import settings; print(json.dumps({'port': int(settings.get('office.api_port', 8765) or 8765), 'tg': bool(str(settings.get('telegram.bot_token','') or '').strip() and str(settings.get('telegram.chat_id','') or '').strip())}))"
+# Read port, Telegram & n8n readiness cleanly via studio settings loader
+$probeJson = & $Python -c "import json, urllib.parse; from core import settings; n8n_u = urllib.parse.urlparse(str(settings.get('n8n.base_url','http://127.0.0.1:5678') or 'http://127.0.0.1:5678')); print(json.dumps({'port': int(settings.get('office.api_port', 8765) or 8765), 'tg': bool(str(settings.get('telegram.bot_token','') or '').strip() and str(settings.get('telegram.chat_id','') or '').strip()), 'n8n_enabled': bool(settings.get('n8n.enabled', False)), 'n8n_port': int(n8n_u.port or 5678)}))"
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to read Simmer & Cut Studio configuration."
 }
 $studioCfg = $probeJson | ConvertFrom-Json
 $ApiPort = [int]$studioCfg.port
 $TelegramConfigured = [bool]$studioCfg.tg
+$N8nPort = [int]$studioCfg.n8n_port
 $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 
 function Prune-OldLogs {
@@ -63,13 +65,14 @@ function Start-ServiceProcess {
     param(
         [string]$Name,
         [string]$ArgString,
-        [string]$LogPrefix
+        [string]$LogPrefix,
+        [string]$Executable = $Python
     )
     Prune-OldLogs -Prefix $LogPrefix
     $outLog = Join-Path $LogsDir "${LogPrefix}_${Stamp}.log"
     $errLog = Join-Path $LogsDir "${LogPrefix}_${Stamp}.err.log"
     $proc = Start-Process `
-        -FilePath $Python `
+        -FilePath $Executable `
         -ArgumentList $ArgString `
         -WorkingDirectory $Root `
         -NoNewWindow `
@@ -79,6 +82,7 @@ function Start-ServiceProcess {
     Write-Host "[Studio] Started $Name (PID $($proc.Id)) -> $outLog" -ForegroundColor Green
     return @{
         Name       = $Name
+        Executable = $Executable
         Args       = $ArgString
         LogPrefix  = $LogPrefix
         Process    = $proc
@@ -105,6 +109,11 @@ try {
         } else {
             Write-Host "[Studio] Telegram credentials not set; skipping bot. Run: .\.venv\Scripts\python.exe scripts\setup_wizard.py" -ForegroundColor Yellow
         }
+    }
+
+    if ($WithN8n) {
+        $n8nScript = Join-Path $Root "scripts\start_n8n.ps1"
+        $services += Start-ServiceProcess -Name "Local n8n Bridge" -Executable "powershell.exe" -ArgString "-NoProfile -ExecutionPolicy Bypass -File `"$n8nScript`" -Port $N8nPort" -LogPrefix "studio_n8n"
     }
 
     # Wait up to 20s for FastAPI health endpoint
@@ -161,7 +170,7 @@ try {
                 if ($now -ge $svc.NextRetry) {
                     $restarts = $svc.Restarts + 1
                     $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
-                    $restarted = Start-ServiceProcess -Name $svc.Name -ArgString $svc.Args -LogPrefix $svc.LogPrefix
+                    $restarted = Start-ServiceProcess -Name $svc.Name -ArgString $svc.Args -LogPrefix $svc.LogPrefix -Executable $svc.Executable
                     $restarted.Restarts = $restarts
                     $services[$idx] = $restarted
                 }

@@ -18,7 +18,7 @@ class AgentStatus(str, Enum):
     ERROR = "ERROR"
 
 
-AddedVia = Literal["local", "telegram", "office", "agent_huddle"]
+AddedVia = Literal["local", "telegram", "office", "agent_huddle", "n8n"]
 Platform = Literal["instagram", "tiktok", "youtube", "other"]
 IdeaCategory = Literal["quick_meal", "budget", "series_story"]
 

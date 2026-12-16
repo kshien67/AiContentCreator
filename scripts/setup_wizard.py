@@ -49,6 +49,7 @@ _INT_KEYS = {
     "llm.timeout_sec",
     "instagram.publish_poll_interval_sec",
     "instagram.publish_poll_timeout_sec",
+    "n8n.timeout_sec",
 }
 _BOOL_KEYS = {
     "llm.full_skills",
@@ -57,6 +58,7 @@ _BOOL_KEYS = {
     "tiktok.disable_duet",
     "tiktok.disable_stitch",
     "tiktok.disable_comment",
+    "n8n.enabled",
 }
 
 
@@ -122,6 +124,8 @@ def validate_setting(dot_key: str, raw_value: str) -> Any:
             raise ValueError(f"{key} must be >= 1")
         if key == "instagram.publish_poll_timeout_sec" and num < 10:
             raise ValueError("instagram.publish_poll_timeout_sec must be >= 10")
+        if key == "n8n.timeout_sec" and not (1 <= num <= 30):
+            raise ValueError("n8n.timeout_sec must be between 1 and 30")
         return num
 
     if key in {"studio.daily_sync_time", "studio.publish_window.time"}:
@@ -168,6 +172,13 @@ def validate_setting(dot_key: str, raw_value: str) -> Any:
     if key == "youtube.category_id":
         if val_str and not val_str.isdigit():
             raise ValueError(f"youtube.category_id must be a numeric category ID (e.g. 26), got {raw_value!r}")
+        return val_str
+
+    if key in {"n8n.base_url", "n8n.webhook_url"}:
+        if val_str == "":
+            return ""
+        if not re.match(r"^https?://[^\s/$.?#].[^\s]*$", val_str, flags=re.IGNORECASE):
+            raise ValueError(f"{key} must be a valid http(s) URL, got {raw_value!r}")
         return val_str
 
     return val_str
@@ -246,6 +257,7 @@ def print_doctor_report() -> int:
     ig = doc["instagram"]
     yt = doc.get("youtube") or {}
     tt = doc.get("tiktok") or {}
+    n8n = doc.get("n8n") or {}
     assets = doc["assets"]
 
     rows = [
@@ -258,6 +270,7 @@ def print_doctor_report() -> int:
         ("Instagram API", "OK" if ig["configured"] else "WARN", f"{ig['graph_api_version']} ({'ready' if ig['configured'] else 'dry-run mode until set'})"),
         ("YouTube Shorts", "OK" if yt.get("configured") else "WARN", f"enabled={'yes' if yt.get('enabled') else 'no'} ({'ready' if yt.get('configured') else 'optional / unset'})"),
         ("TikTok API v2", "OK" if tt.get("configured") else "WARN", f"enabled={'yes' if tt.get('enabled') else 'no'} ({'ready' if tt.get('configured') else 'optional / unset'})"),
+        ("n8n Bridge", "OK" if n8n.get("ready") else "WARN", str(n8n.get("detail") or "optional / unset")),
         ("Skill Library", "OK" if doc["skills"]["equipped_count"] > 0 else "WARN", f"{doc['skills']['equipped_count']} skills bound across 5 agents"),
         ("Daily Sidecar", "OK" if doc["sidecar"]["installed"] else "WARN", "Installed" if doc["sidecar"]["installed"] else "Run scripts/install_sidecar.ps1"),
         (
@@ -353,6 +366,14 @@ def run_interactive_wizard(target: Path) -> int:
     _prompt_key(data, "tiktok.disable_duet", "Disable TikTok Duet", hint="true | false")
     _prompt_key(data, "tiktok.disable_stitch", "Disable TikTok Stitch", hint="true | false")
     _prompt_key(data, "tiktok.disable_comment", "Disable TikTok Comments", hint="true | false")
+
+    print("\n[6C] n8n Workflow Bridge (Optional Hybrid Automation)")
+    _prompt_key(data, "n8n.enabled", "Enable n8n Bridge", hint="true | false")
+    _prompt_key(data, "n8n.base_url", "n8n Base URL", hint="default http://127.0.0.1:5678")
+    _prompt_key(data, "n8n.webhook_url", "n8n Outbound Webhook URL")
+    _prompt_key(data, "n8n.webhook_secret", "n8n Outbound HMAC Secret")
+    _prompt_key(data, "n8n.inbound_token", "n8n Inbound X-Simmer-Token")
+    _prompt_key(data, "n8n.timeout_sec", "n8n HTTP Timeout (sec)", hint="1..30, default 5")
 
     save_settings_yaml(data, target)
     print(f"\nSaved configuration atomically to {target}")

@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from core import intake, media, paths, settings, skill_loader
+from core import intake, media, n8n_bridge, paths, settings, skill_loader
 from core.jsonstore import atomic_replace, locked_json, now_iso, read_json, write_json
 from core.schemas import EdlDocument
 
@@ -555,6 +555,7 @@ def run_system_doctor() -> dict[str, Any]:
         "instagram": {"configured": ig_ok, "graph_api_version": graph_ver},
         "youtube": {"configured": yt_ok, "enabled": yt_enabled},
         "tiktok": {"configured": tt_ok, "enabled": tt_enabled},
+        "n8n": n8n_bridge.check_n8n_health(ping_live=False),
         "sidecar": {"installed": sidecar_installed},
         "skills": {"equipped_count": equipped_count},
         "assets": {

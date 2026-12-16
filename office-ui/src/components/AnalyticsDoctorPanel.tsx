@@ -3,6 +3,7 @@ import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import SyncIcon from '@mui/icons-material/Sync'
 import HealthAndSafetyIcon from '@mui/icons-material/HealthAndSafety'
+import HubIcon from '@mui/icons-material/Hub'
 
 import { studioSfx } from '../services/StudioSfx'
 import { extractApiError } from '../util'
@@ -15,6 +16,7 @@ export default function AnalyticsDoctorPanel({
   const [analytics, setAnalytics] = useState<any>(null)
   const [doctor, setDoctor] = useState<any>(null)
   const [syncRunning, setSyncRunning] = useState(false)
+  const [n8nTesting, setN8nTesting] = useState(false)
 
   const loadData = useCallback(async () => {
     try {
@@ -54,6 +56,36 @@ export default function AnalyticsDoctorPanel({
       onNotice(`Error: ${err.message}`)
     } finally {
       setSyncRunning(false)
+    }
+  }
+
+  const handleTestN8nWebhook = async () => {
+    if (n8nTesting) return
+    setN8nTesting(true)
+    studioSfx.play('tap')
+    try {
+      const hasUrl = Boolean(doctor?.n8n?.webhook_configured)
+      const res = await fetch('/api/n8n/test-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dry_run: !hasUrl }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(extractApiError(data, 'n8n webhook test failed'))
+      if (data.sent) {
+        studioSfx.play('saved')
+        onNotice(`n8n Webhook OK (HTTP ${data.status_code ?? 200})`)
+      } else if (data.dry_run) {
+        studioSfx.play('saved')
+        onNotice('n8n Bridge Ready (dry-run ping · set n8n.webhook_url in config/settings.yaml for live delivery)')
+      } else {
+        onNotice(`n8n Webhook: ${data.error || data.reason || 'not delivered'}`)
+      }
+      await loadData()
+    } catch (err: any) {
+      onNotice(`Error: ${err.message}`)
+    } finally {
+      setN8nTesting(false)
     }
   }
 
@@ -361,12 +393,29 @@ export default function AnalyticsDoctorPanel({
                 color={doctor.ready_live_publish ? 'success' : 'warning'}
                 label={doctor.ready_live_publish ? 'Live Auto-Publish: READY' : 'Live Auto-Publish: Needs Cloud + IG Keys'}
               />
+              <Chip
+                size="small"
+                color={doctor.n8n?.ready ? 'success' : doctor.n8n?.enabled ? 'warning' : 'default'}
+                label={
+                  doctor.n8n?.ready
+                    ? 'n8n Bridge: READY'
+                    : doctor.n8n?.enabled
+                      ? 'n8n Bridge: Needs Webhook/Token'
+                      : `n8n Bridge: Optional (${doctor.n8n?.templates_count ?? 0} workflows)`
+                }
+              />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
               {(() => {
                 const yt = platformDoctorChip(doctor.youtube)
                 const tt = platformDoctorChip(doctor.tiktok)
+                const n8nInfo = doctor.n8n || {}
+                const n8nChip = n8nInfo.ready
+                  ? { detail: `${n8nInfo.templates_count ?? 0} workflows · signed=${n8nInfo.webhook_signed ? 'yes' : 'no'}`, label: 'OK', color: 'success' as const }
+                  : n8nInfo.enabled
+                    ? { detail: 'enabled · setup incomplete', label: 'Setup', color: 'warning' as const }
+                    : { detail: `${n8nInfo.templates_count ?? 0} importable workflows (optional)`, label: 'Optional', color: 'default' as const }
                 const rows: Array<[string, string, string, 'success' | 'warning' | 'default']> = [
                   ['Python Runtime', String(doctor.python_version || '—'), 'OK', 'success'],
                   ['FFmpeg Binary', doctor.ffmpeg?.source || 'missing', doctor.ffmpeg?.ok ? 'OK' : 'Setup', doctor.ffmpeg?.ok ? 'success' : 'warning'],
@@ -377,6 +426,7 @@ export default function AnalyticsDoctorPanel({
                   ['Meta IG Graph', doctor.instagram?.configured ? `ready (${doctor.instagram.graph_api_version})` : 'not configured', doctor.instagram?.configured ? 'OK' : 'Setup', doctor.instagram?.configured ? 'success' : 'warning'],
                   ['YouTube Shorts', yt.detail, yt.label, yt.color],
                   ['TikTok', tt.detail, tt.label, tt.color],
+                  ['n8n Bridge', n8nChip.detail, n8nChip.label, n8nChip.color],
                   ['Daily Sync Sidecar', doctor.sidecar?.installed ? 'installed' : 'not installed', doctor.sidecar?.installed ? 'OK' : 'Setup', doctor.sidecar?.installed ? 'success' : 'warning'],
                   ['Equipped Skills', `${doctor.skills?.equipped_count ?? 0} bound SKILL.md`, (doctor.skills?.equipped_count ?? 0) > 0 ? 'OK' : 'Setup', (doctor.skills?.equipped_count ?? 0) > 0 ? 'success' : 'warning'],
                   ['Studio Assets', `${doctor.assets?.creators_count ?? 0} creators · ${doctor.assets?.ideas_count ?? 0} ideas · ${doctor.assets?.bgm_tracks ?? 0} BGM`, 'OK', 'success'],
@@ -407,6 +457,39 @@ export default function AnalyticsDoctorPanel({
                   </div>
                 ))
               })()}
+            </div>
+            <div
+              style={{
+                background: 'var(--studio-surface-raised)',
+                borderRadius: 10,
+                padding: '10px 12px',
+                border: '1px solid var(--studio-border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <HubIcon sx={{ fontSize: 15 }} />
+                  n8n Hybrid Workflow Bridge
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--studio-ink-muted)', marginTop: 2 }}>
+                  {doctor.n8n?.templates_count ?? 0} workflows in <code>integrations/n8n/</code> · Start local runtime with{' '}
+                  <code>.\scripts\start_n8n.ps1</code>
+                </div>
+              </div>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<HubIcon />}
+                disabled={n8nTesting}
+                onClick={handleTestN8nWebhook}
+              >
+                {n8nTesting ? 'Testing...' : 'Test n8n Webhook'}
+              </Button>
             </div>
           </>
         )}

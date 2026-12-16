@@ -1,0 +1,49 @@
+{
+  "name": "Simmer & Cut - 02 Daily Learning Sync (09:00)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "0 9 * * *" }
+          ]
+        }
+      },
+      "id": "node-schedule-daily",
+      "name": "Daily 09:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/api/n8n/inbound",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Simmer-Token", "value": "={{ $env.SIMMER_N8N_INBOUND_TOKEN || 'CHANGE_ME' }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"action\": \"daily_sync\",\n  \"dry_run\": false\n}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "node-post-daily-sync",
+      "name": "Trigger Studio Daily Sync",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "Daily 09:00 Trigger": {
+      "main": [[{ "node": "Trigger Studio Daily Sync", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

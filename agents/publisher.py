@@ -885,6 +885,17 @@ def publish_project(
                 f"Maya QA Gate FAILED for `{safe_project}` — auto-publish aborted.\n"
                 + "\n".join(f"• {f}" for f in qa["failures"])
             )
+            if not dry_run:
+                from core import n8n_bridge
+
+                n8n_bridge.emit_event(
+                    "qa_failed",
+                    {
+                        "project": safe_project,
+                        "failures": qa["failures"],
+                        "qa_error_log": f"output/{safe_project}/qa_error.log",
+                    },
+                )
             return {
                 "ok": False,
                 "qa_passed": False,
@@ -1077,6 +1088,20 @@ def publish_project(
             estimated_cost=edl.caption_brief.estimated_cost,
             qa_status="PASSED",
             instagram_url=ig_res["permalink"],
+        )
+        from core import n8n_bridge
+
+        n8n_bridge.emit_event(
+            "reel_published",
+            {
+                "project": safe_project,
+                "platform": "instagram",
+                "title": edl.caption_brief.dish_title,
+                "post_id": ig_res["post_id"],
+                "url": ig_res["permalink"],
+                "series_day": state_updates["published_day"],
+                "duration_sec": round(dur_sec, 2),
+            },
         )
 
         rel_files = [

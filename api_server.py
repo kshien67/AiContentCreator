@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 import orchestrator
 from agents import editor, publisher, researcher, state_manager, studio_discussions, thumbnailer
-from core import content_calendar, distribution, intake, paths, settings, studio_review
+from core import content_calendar, distribution, intake, n8n_bridge, paths, settings, studio_review
 from core.jsonstore import read_json
 
 app = FastAPI(title="Simmer & Cut Studio — Virtual Office API", version="0.1.0")
@@ -132,6 +132,25 @@ class CalendarScheduleIn(BaseModel):
 
 class DailySyncIn(BaseModel):
     dry_run: bool = True
+
+
+class N8nTestWebhookIn(BaseModel):
+    webhook_url: Optional[str] = Field(None, max_length=512)
+    dry_run: bool = False
+
+
+class N8nInboundIn(BaseModel):
+    action: Literal["ping", "add_idea", "add_creator", "daily_sync", "run_pipeline", "distribute"]
+    concept: Optional[str] = Field(None, max_length=500)
+    notes: str = Field("", max_length=2000)
+    category: Optional[Literal["quick_meal", "budget", "series_story"]] = None
+    handle_or_url: Optional[str] = Field(None, max_length=512)
+    focus_note: str = Field("", max_length=500)
+    project: Optional[str] = Field(None, max_length=120)
+    platforms: list[Literal["instagram", "youtube_shorts", "tiktok"]] = Field(default_factory=lambda: ["instagram"])
+    dry_run: bool = False
+    use_whisper: bool = False
+    immediate: bool = False
 
 
 class AgentStatusIn(BaseModel):
@@ -668,6 +687,130 @@ async def trigger_daily_sync(body: Optional[DailySyncIn] = None) -> dict:
 @app.get("/api/system/doctor")
 def get_system_doctor() -> dict:
     return studio_review.run_system_doctor()
+
+
+# ------------------------------------------------------------------ Phase 8: Hybrid n8n Workflow Bridge
+@app.get("/api/n8n/status")
+def get_n8n_status(ping: bool = False) -> dict:
+    return n8n_bridge.check_n8n_health(ping_live=ping)
+
+
+@app.post("/api/n8n/test-webhook")
+def test_n8n_webhook(body: Optional[N8nTestWebhookIn] = None) -> dict:
+    req = body or N8nTestWebhookIn()
+    payload = {
+        "source": "virtual_office",
+        "templates_count": len(n8n_bridge.list_workflow_templates()),
+    }
+    return n8n_bridge.emit_event(
+        "test_ping",
+        payload,
+        dry_run=req.dry_run,
+        webhook_url=req.webhook_url,
+        force=True,
+    )
+
+
+@app.post("/api/n8n/inbound")
+async def handle_n8n_inbound(
+    body: N8nInboundIn,
+    x_simmer_token: Optional[str] = Header(None, alias="X-Simmer-Token"),
+) -> dict:
+    if not n8n_bridge.verify_inbound_token(x_simmer_token):
+        raise HTTPException(status_code=401, detail="Invalid or unconfigured X-Simmer-Token.")
+
+    action = body.action
+    if action == "ping":
+        return {"ok": True, "action": "ping", "studio": settings.get("studio.name", "Simmer & Cut Studio")}
+
+    if action == "add_idea":
+        if not (body.concept or "").strip():
+            raise HTTPException(status_code=400, detail="Field 'concept' is required for action 'add_idea'.")
+        try:
+            entry = intake.add_idea(
+                body.concept or "",
+                notes=body.notes,
+                category=body.category,
+                added_via="n8n",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "action": "add_idea", "idea": entry}
+
+    if action == "add_creator":
+        if not (body.handle_or_url or "").strip():
+            raise HTTPException(status_code=400, detail="Field 'handle_or_url' is required for action 'add_creator'.")
+        try:
+            entry, created = intake.add_creator(
+                body.handle_or_url or "",
+                focus_note=body.focus_note,
+                added_via="n8n",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "action": "add_creator", "created": created, "creator": entry}
+
+    if action == "daily_sync":
+        if _scan_lock.locked():
+            raise HTTPException(status_code=409, detail="Elena scan or daily sync is already in progress.")
+        async with _scan_lock:
+            try:
+                res = await asyncio.to_thread(
+                    orchestrator.run_daily_sync,
+                    dry_run=body.dry_run,
+                    non_interactive=True,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
+        return {"ok": True, "action": "daily_sync", "sync": res}
+
+    if action == "run_pipeline":
+        if not (body.project or "").strip():
+            raise HTTPException(status_code=400, detail="Field 'project' is required for action 'run_pipeline'.")
+        if _pipeline_lock.locked():
+            raise HTTPException(status_code=409, detail="Another production pipeline run is already in progress.")
+        async with _pipeline_lock:
+            try:
+                safe_proj = paths.sanitize_project_name(body.project or "")
+                res = await asyncio.to_thread(
+                    orchestrator.run_project_pipeline,
+                    safe_proj,
+                    dry_run=body.dry_run,
+                    use_whisper=body.use_whisper,
+                    immediate=body.immediate,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
+        return {"ok": True, "action": "run_pipeline", "pipeline": res}
+
+    if action == "distribute":
+        if not (body.project or "").strip():
+            raise HTTPException(status_code=400, detail="Field 'project' is required for action 'distribute'.")
+        if _pipeline_lock.locked():
+            raise HTTPException(status_code=409, detail="Another pipeline or distribution run is already in progress.")
+        async with _pipeline_lock:
+            try:
+                safe_proj = paths.sanitize_project_name(body.project or "")
+                res = await asyncio.to_thread(
+                    distribution.distribute_project,
+                    safe_proj,
+                    body.platforms,
+                    dry_run=body.dry_run,
+                    immediate=body.immediate,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=settings.redact_secret(str(exc))) from exc
+        return {"ok": True, "action": "distribute", "distribution": res}
+
+    raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
 
 
 # ------------------------------------------------------------------ Phase 7C/7D: Brand Kit API

@@ -26,3 +26,6 @@ assets/sfx/*
 # office-ui
 office-ui/node_modules/
 office-ui/dist/
+
+# local n8n state
+.n8n-data/

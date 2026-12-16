@@ -87,3 +87,11 @@ editor:
 office:
   api_host: "127.0.0.1"
   api_port: 8765
+
+n8n:
+  enabled: false                    # set true after setting up local n8n (scripts/start_n8n.ps1)
+  base_url: "http://127.0.0.1:5678"
+  webhook_url: ""                   # outbound n8n Webhook URL (e.g. http://127.0.0.1:5678/webhook/simmer-events)
+  webhook_secret: ""                # shared HMAC-SHA256 secret sent in X-Simmer-Signature
+  inbound_token: ""                 # shared token required in X-Simmer-Token for POST /api/n8n/inbound
+  timeout_sec: 5

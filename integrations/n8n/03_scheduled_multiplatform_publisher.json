@@ -1,0 +1,77 @@
+{
+  "name": "Simmer & Cut - 03 Scheduled Multi-Platform Publisher (18:30)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "30 18 * * *" }
+          ]
+        }
+      },
+      "id": "node-schedule-publish",
+      "name": "Daily 18:30 Publish Window",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8765/api/calendar?days=1",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-fetch-calendar",
+      "name": "Fetch Today's Content Calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst items = data.items || [];\nconst due = items.filter(i => i.item_type === 'output' && i.status === 'scheduled');\nif (!due.length) return [];\nreturn due.map(i => ({ json: { project: i.item_id, platforms: ['instagram', 'youtube_shorts', 'tiktok'] } }));"
+      },
+      "id": "node-pick-due",
+      "name": "Filter Scheduled Ready Outputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/api/n8n/inbound",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Simmer-Token", "value": "={{ $env.SIMMER_N8N_INBOUND_TOKEN || 'CHANGE_ME' }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'distribute', project: $json.project, platforms: $json.platforms, dry_run: false, immediate: true }) }}",
+        "options": { "timeout": 180000 }
+      },
+      "id": "node-distribute-due",
+      "name": "Distribute To IG + Shorts + TikTok",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300]
+    }
+  ],
+  "connections": {
+    "Daily 18:30 Publish Window": {
+      "main": [[{ "node": "Fetch Today's Content Calendar", "type": "main", "index": 0 }]]
+    },
+    "Fetch Today's Content Calendar": {
+      "main": [[{ "node": "Filter Scheduled Ready Outputs", "type": "main", "index": 0 }]]
+    },
+    "Filter Scheduled Ready Outputs": {
+      "main": [[{ "node": "Distribute To IG + Shorts + TikTok", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

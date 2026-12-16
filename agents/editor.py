@@ -907,6 +907,20 @@ def render_reel(
                 output_files=[rel_out],
             )
 
+        from core import n8n_bridge
+
+        n8n_bridge.emit_event(
+            "reel_rendered",
+            {
+                "project": project,
+                "duration_sec": round(float(probe_out.get("duration_sec") or 0.0), 2),
+                "size_mb": size_mb,
+                "audio_mode": resolved_audio_mode,
+                "caption_style": resolved_caption_style,
+                "output_path": rel_out,
+            },
+        )
+
         return {
             "ok": True,
             "dry_run": False,

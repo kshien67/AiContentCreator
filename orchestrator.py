@@ -181,6 +181,21 @@ def run_daily_sync(*, dry_run: bool = False, non_interactive: bool = True) -> di
         ostate["last_daily_sync_ok"] = True
         ostate["updated_at"] = now_iso()
 
+    if not dry_run:
+        from core import n8n_bridge
+
+        n8n_bridge.emit_event(
+            "daily_sync_complete",
+            {
+                "elapsed_sec": round(time.monotonic() - started, 2),
+                "insights_updated": bool((insights or {}).get("ok", True)),
+                "scan_summary": {
+                    "ideas_structured": len((scan or {}).get("structured_ideas") or []),
+                    "templates_added": len((scan or {}).get("templates_added") or []),
+                },
+            },
+        )
+
     return {
         "ok": True,
         "dry_run": dry_run,
